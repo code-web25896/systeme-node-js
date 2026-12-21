@@ -1,0 +1,608 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum CandidateStatus {
+  NEW
+  CONTACTED
+  APPLICATION_IN_PROGRESS
+  APPLICATION_COMPLETE
+  ACCEPTED
+  ENROLLED
+  REJECTED
+  ARCHIVED
+}
+enum EnrollmentStatus {
+  PENDING
+  APPROVED
+  RESERVED
+  ACTIVE
+  COMPLETED
+  REJECTED
+  CANCELLED
+  WITHDRAWN
+}
+enum SessionSlot {
+  MORNING
+  AFTERNOON
+}
+enum EmploymentSessionStatus {
+  AVAILABLE
+  FULL
+  CANCELLED
+  COMPLETED
+}
+enum SessionAssignmentStatus {
+  CONFIRMED
+  CANCELLED
+  ATTENDED
+  ABSENT
+  RESCHEDULED
+}
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+  COMPLETED
+}
+enum PaymentStatus {
+  PENDING
+  PARTIAL
+  PAID
+  OVERDUE
+  REFUNDED
+  CANCELLED
+}
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CARD
+  OTHER
+}
+enum JobApplicationStatus {
+  RECEIVED
+  SHORTLISTED
+  INTERVIEW
+  SELECTED
+  HIRED
+  REJECTED
+}
+enum DocumentKind {
+  PROFILE_PHOTO
+  CV
+  DIPLOMA
+  CONTRACT
+  INVOICE
+  RECEIPT
+  CERTIFICATE
+  OTHER
+}
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  emailVerified DateTime?
+  image        String?
+  passwordHash String?
+  firstName    String
+  lastName     String
+  phone        String?
+  locale       String   @default("fr")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  roles        UserRole[]
+  accounts     Account[]
+  sessions     Session[]
+  candidate    Candidate?
+  student      Student?
+  trainer      Trainer?
+  notifications Notification[]
+  assignedCandidates Candidate[] @relation("CandidateOwner")
+  assignedTasks Task[] @relation("TaskAssignee")
+  auditLogs    AuditLog[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+  @@unique([identifier, token])
+}
+
+model Role {
+  id          String @id @default(cuid())
+  key         String @unique
+  name        String
+  description String?
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String @id @default(cuid())
+  key         String @unique
+  description String?
+  roles       RolePermission[]
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model Candidate {
+  id          String @id @default(cuid())
+  userId      String? @unique
+  ownerId     String?
+  firstName   String
+  lastName    String
+  email       String? @unique
+  phone       String? @unique
+  address     String?
+  country     String?
+  city        String?
+  experience  String?
+  status      CandidateStatus @default(NEW)
+  source      String?
+  internalNotes String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  owner       User? @relation("CandidateOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  applications CandidateCourse[]
+  activities  CRMActivity[]
+  documents   Document[]
+  student     Student?
+  enrollments Enrollment[]
+  assignments SessionAssignment[]
+  @@index([status, createdAt])
+  @@index([ownerId, status])
+  @@index([email])
+}
+
+model CandidateCourse {
+  candidateId String
+  courseId    String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  course      Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  appliedAt   DateTime @default(now())
+  @@id([candidateId, courseId])
+  @@index([courseId])
+}
+
+model Student {
+  id          String @id @default(cuid())
+  userId      String? @unique
+  candidateId String? @unique
+  studentNumber String @unique
+  createdAt   DateTime @default(now())
+  user        User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  candidate   Candidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+  enrollments Enrollment[]
+  applications JobApplication[]
+  events EventParticipant[]
+  certificates Certificate[]
+  documents   Document[]
+  @@index([createdAt])
+}
+
+model Trainer {
+  id          String @id @default(cuid())
+  userId      String? @unique
+  biography   String?
+  specialties Json
+  languages   Json
+  country     String?
+  createdAt   DateTime @default(now())
+  user        User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  courses     CourseTrainer[]
+  availability TrainerAvailability[]
+  employmentSessions EmploymentSession[]
+  events      EventTrainer[]
+  evaluations Evaluation[]
+  documents   Document[]
+}
+
+model Course {
+  id          String @id @default(cuid())
+  title       String
+  slug        String @unique
+  description String
+  category    String
+  level       String?
+  durationHours Int?
+  price       Decimal @db.Decimal(12, 3)
+  currency    String @default("TND")
+  capacity    Int?
+  status      CourseStatus @default(DRAFT)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  modules     CourseModule[]
+  trainers    CourseTrainer[]
+  enrollments Enrollment[]
+  candidates  CandidateCourse[]
+  events      Event[]
+  employmentSessions EmploymentSession[]
+  @@index([status, category])
+}
+
+model CourseModule {
+  id          String @id @default(cuid())
+  courseId    String
+  title       String
+  description String?
+  position    Int
+  course      Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  @@unique([courseId, position])
+}
+
+model CourseTrainer {
+  courseId String
+  trainerId String
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  trainer  Trainer @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  @@id([courseId, trainerId])
+}
+
+model Enrollment {
+  id        String @id @default(cuid())
+  candidateId String
+  studentId String?
+  courseId  String
+  status    EnrollmentStatus @default(PENDING)
+  priceAtEnrollment Decimal @db.Decimal(12, 3)
+  currency  String @default("TND")
+  enrolledAt DateTime @default(now())
+  completedAt DateTime?
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  student   Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  course    Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  assignments SessionAssignment[]
+  attendance Attendance[]
+  evaluations Evaluation[]
+  payments  Payment[]
+  invoices  Invoice[]
+  @@unique([id, candidateId, courseId])
+  @@index([candidateId, status])
+  @@index([courseId, status])
+}
+
+model TrainerAvailability {
+  id        String @id @default(cuid())
+  trainerId String
+  weekday   Int
+  slot      SessionSlot
+  enabled   Boolean @default(true)
+  trainer   Trainer @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  @@unique([trainerId, weekday, slot])
+}
+
+model EmploymentSession {
+  id        String @id @default(cuid())
+  trainerId String
+  courseId  String
+  sessionDate DateTime @db.Date
+  slot      SessionSlot
+  location  String?
+  status    EmploymentSessionStatus @default(AVAILABLE)
+  createdAt DateTime @default(now())
+  trainer   Trainer @relation(fields: [trainerId], references: [id], onDelete: Restrict)
+  course    Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  assignments SessionAssignment[]
+  @@unique([trainerId, sessionDate, slot])
+  @@unique([id, courseId])
+  @@index([sessionDate, status])
+  @@index([courseId, sessionDate])
+}
+
+model SessionAssignment {
+  id          String @id @default(cuid())
+  sessionId   String
+  candidateId String
+  enrollmentId String
+  courseId    String
+  sessionDate DateTime @db.Date
+  slot        SessionSlot
+  status      SessionAssignmentStatus @default(CONFIRMED)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  attendance  Attendance?
+  session     EmploymentSession @relation(fields: [sessionId, courseId], references: [id, courseId], onDelete: Restrict)
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  enrollment  Enrollment @relation(fields: [enrollmentId, candidateId, courseId], references: [id, candidateId, courseId], onDelete: Restrict)
+  @@index([sessionId, status])
+  @@index([candidateId, sessionDate, status])
+}
+
+model Event {
+  id          String @id @default(cuid())
+  courseId    String?
+  title       String
+  description String?
+  country     String?
+  city        String?
+  venue       String?
+  startsAt    DateTime
+  endsAt      DateTime
+  capacity    Int?
+  status      EventStatus @default(DRAFT)
+  course      Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  trainers    EventTrainer[]
+  participants EventParticipant[]
+  payments    Payment[]
+  invoices    Invoice[]
+  @@index([startsAt, status])
+}
+
+model EventTrainer {
+  eventId String
+  trainerId String
+  event   Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  trainer Trainer @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  @@id([eventId, trainerId])
+}
+
+model EventParticipant {
+  eventId String
+  studentId String
+  registeredAt DateTime @default(now())
+  event   Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  @@id([eventId, studentId])
+}
+
+model Attendance {
+  id          String @id @default(cuid())
+  assignmentId String @unique
+  enrollmentId String
+  sessionDate DateTime
+  present     Boolean
+  note        String?
+  assignment  SessionAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  enrollment  Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  @@index([sessionDate])
+}
+
+model Evaluation {
+  id          String @id @default(cuid())
+  enrollmentId String
+  trainerId   String?
+  title       String
+  score       Decimal? @db.Decimal(5, 2)
+  feedback    String?
+  evaluatedAt DateTime @default(now())
+  enrollment  Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  trainer     Trainer? @relation(fields: [trainerId], references: [id], onDelete: SetNull)
+  @@index([enrollmentId, evaluatedAt])
+}
+
+model Company {
+  id        String @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  country   String?
+  city      String?
+  offers    JobOffer[]
+  createdAt DateTime @default(now())
+  @@index([name])
+}
+
+model JobOffer {
+  id          String @id @default(cuid())
+  companyId   String
+  title       String
+  sector      String?
+  description String
+  location    String?
+  contractType String?
+  salary      String?
+  openings    Int @default(1)
+  skills      Json
+  deadline    DateTime?
+  active      Boolean @default(true)
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  applications JobApplication[]
+  createdAt   DateTime @default(now())
+  @@index([active, deadline])
+}
+
+model JobApplication {
+  id        String @id @default(cuid())
+  offerId   String
+  studentId String
+  status    JobApplicationStatus @default(RECEIVED)
+  appliedAt DateTime @default(now())
+  interviewAt DateTime?
+  feedback  String?
+  offer     JobOffer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  @@unique([offerId, studentId])
+  @@index([status, appliedAt])
+}
+
+model Payment {
+  id          String @id @default(cuid())
+  enrollmentId String?
+  eventId     String?
+  amount      Decimal @db.Decimal(12, 3)
+  currency    String @default("TND")
+  method      PaymentMethod
+  status      PaymentStatus @default(PENDING)
+  reference   String? @unique
+  paidAt      DateTime?
+  createdAt   DateTime @default(now())
+  enrollment  Enrollment? @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  event       Event? @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  auditLogs   AuditLog[]
+  @@index([status, createdAt])
+  @@index([enrollmentId, paidAt])
+}
+
+model Invoice {
+  id          String @id @default(cuid())
+  number      String @unique
+  enrollmentId String?
+  eventId     String?
+  amount      Decimal @db.Decimal(12, 3)
+  currency    String @default("TND")
+  issuedAt    DateTime @default(now())
+  dueAt       DateTime?
+  enrollment  Enrollment? @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  event       Event? @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  @@index([issuedAt])
+}
+
+model Expense {
+  id          String @id @default(cuid())
+  label       String
+  category    String
+  amount      Decimal @db.Decimal(12, 3)
+  currency    String @default("TND")
+  occurredAt  DateTime
+  reference   String?
+  createdAt   DateTime @default(now())
+  @@index([occurredAt, category])
+}
+
+model Certificate {
+  id          String @id @default(cuid())
+  number      String @unique
+  studentId   String
+  courseTitle String
+  issuedAt    DateTime @default(now())
+  revokedAt   DateTime?
+  student     Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  @@index([studentId, issuedAt])
+}
+
+model Document {
+  id          String @id @default(cuid())
+  kind        DocumentKind @default(OTHER)
+  fileName    String
+  storageKey  String @unique
+  mimeType    String
+  sizeBytes   Int
+  candidateId String?
+  studentId   String?
+  trainerId   String?
+  uploadedAt  DateTime @default(now())
+  candidate   Candidate? @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  student     Student? @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  trainer     Trainer? @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  @@index([candidateId, kind])
+  @@index([studentId, kind])
+}
+
+model CRMActivity {
+  id          String @id @default(cuid())
+  candidateId String
+  kind        String
+  summary     String
+  occurredAt  DateTime @default(now())
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  @@index([candidateId, occurredAt])
+}
+
+model Task {
+  id          String @id @default(cuid())
+  title       String
+  description String?
+  status      TaskStatus @default(TODO)
+  priority    TaskPriority @default(NORMAL)
+  dueAt       DateTime?
+  assigneeId  String?
+  assignee    User? @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  @@index([assigneeId, status, dueAt])
+}
+
+model Notification {
+  id          String @id @default(cuid())
+  userId      String
+  title       String
+  body        String
+  readAt      DateTime?
+  createdAt   DateTime @default(now())
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, readAt, createdAt])
+}
+
+model AuditLog {
+  id          String @id @default(cuid())
+  actorId     String?
+  action      String
+  entity      String
+  entityId    String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  actor       User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  payment     Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  paymentId   String?
+  @@index([entity, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
