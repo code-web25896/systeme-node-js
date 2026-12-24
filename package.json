@@ -6,7 +6,6 @@
     "dev": "next dev",
     "build": "node scripts/build.mjs",
     "hostinger:build": "npm run build",
-    "hostinger:build:inner": "prisma migrate deploy && npm run db:seed && npm run build",
     "start": "next start",
     "lint": "eslint .",
     "test": "tsx --test tests/*.test.ts",
