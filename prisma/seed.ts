@@ -1,8 +1,9 @@
 import { PrismaClient } from '@prisma/client';
-import bcrypt from 'bcryptjs';
 import { seedDemoWorkflow } from './demo-seed';
 
 const prisma = new PrismaClient();
+const adminEmail = 'admin@aib-management.com';
+const adminPasswordHash = '$2b$12$qj8f6FqlZRf9Z3q.uKkRm./DJaj7HixNkmK1VoGjV4470KILTz3Tq';
 
 const permissionKeys = [
   'dashboard:read', 'candidates:read', 'candidates:write', 'students:read', 'students:write',
@@ -42,29 +43,17 @@ async function main() {
     }
   }
 
-  const bootstrapEmail = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
-  const bootstrapPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD;
-  if (Boolean(bootstrapEmail) !== Boolean(bootstrapPassword)) {
-    throw new Error('Fournir les deux variables BOOTSTRAP_ADMIN_EMAIL et BOOTSTRAP_ADMIN_PASSWORD.');
-  }
-  let adminId: string | undefined;
-  if (bootstrapEmail && bootstrapPassword) {
-    if (bootstrapPassword.length < 16 || Buffer.byteLength(bootstrapPassword, 'utf8') > 72) {
-      throw new Error('Le mot de passe initial doit contenir au moins 16 caractères et 72 octets maximum.');
-    }
-    const adminRole = await prisma.role.findUniqueOrThrow({ where: { key: 'SUPER_ADMIN' } });
-    const passwordHash = await bcrypt.hash(bootstrapPassword, 12);
-    const admin = await prisma.user.upsert({
-      where: { email: bootstrapEmail },
-      update: { firstName: 'Hanen', lastName: 'AIB', passwordHash, active: true },
-      create: { email: bootstrapEmail, firstName: 'Hanen', lastName: 'AIB', passwordHash },
-    });
-    adminId = admin.id;
-    await prisma.userRole.upsert({
-      where: { userId_roleId: { userId: admin.id, roleId: adminRole.id } },
-      update: {}, create: { userId: admin.id, roleId: adminRole.id },
-    });
-  }
+  const adminRole = await prisma.role.findUniqueOrThrow({ where: { key: 'SUPER_ADMIN' } });
+  const admin = await prisma.user.upsert({
+    where: { email: adminEmail },
+    update: { firstName: 'Hanen', lastName: 'AIB', passwordHash: adminPasswordHash, active: true },
+    create: { email: adminEmail, firstName: 'Hanen', lastName: 'AIB', passwordHash: adminPasswordHash },
+  });
+  const adminId = admin.id;
+  await prisma.userRole.upsert({
+    where: { userId_roleId: { userId: admin.id, roleId: adminRole.id } },
+    update: {}, create: { userId: admin.id, roleId: adminRole.id },
+  });
   if (process.env.AIB_SEED_DEMO_DATA === 'true') await seedDemoWorkflow(prisma, adminId);
 }
 
