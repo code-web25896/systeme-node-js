@@ -23,7 +23,7 @@ export async function GET(_request:NextRequest,{params}:{params:Promise<{id:stri
   try {
     await requirePermission(session?.user.id,'candidates:read');
     const {id}=await params;
-    const candidate=await db.candidate.findUnique({where:{id},include:{enrollments:{include:{course:true,payments:{orderBy:{createdAt:'desc'}},assignments:{include:{session:{include:{trainer:{include:{user:{select:{firstName:true,lastName:true}}}}}}}}}},assignments:{orderBy:{sessionDate:'desc'},include:{session:{include:{course:true,trainer:{include:{user:{select:{firstName:true,lastName:true}}}}}}}},documents:{orderBy:{uploadedAt:'desc'},select:{id:true,kind:true,fileName:true,mimeType:true,sizeBytes:true,uploadedAt:true}},activities:{orderBy:{occurredAt:'desc'}},student:{select:{studentNumber:true}}}});
+    const candidate=await db.candidate.findUnique({where:{id},include:{user:{select:{email:true,active:true}},enrollments:{include:{course:true,payments:{orderBy:{createdAt:'desc'}},assignments:{include:{session:{include:{trainer:{include:{user:{select:{firstName:true,lastName:true}}}}}}}}}},assignments:{orderBy:{sessionDate:'desc'},include:{session:{include:{course:true,trainer:{include:{user:{select:{firstName:true,lastName:true}}}}}}}},documents:{orderBy:{uploadedAt:'desc'},select:{id:true,kind:true,fileName:true,mimeType:true,sizeBytes:true,uploadedAt:true}},activities:{orderBy:{occurredAt:'desc'}},student:{select:{studentNumber:true}}}});
     if(!candidate)return NextResponse.json({error:'Dossier introuvable.'},{status:404});
     const history=await db.auditLog.findMany({where:{entity:'Candidate',entityId:id},orderBy:{createdAt:'desc'},take:50,select:{action:true,createdAt:true,metadata:true}});
     return NextResponse.json({item:candidate,history});
@@ -40,9 +40,10 @@ export async function PATCH(request:NextRequest,{params}:{params:Promise<{id:str
     const {id}=await params;
     const parsed=updateSchema.safeParse(await request.json().catch(()=>null));
     if(!parsed.success)return NextResponse.json({error:'Vérifiez les champs du dossier.'},{status:400});
-    const current=await db.candidate.findUnique({where:{id},select:{id:true,email:true,phone:true,status:true}});
+    const current=await db.candidate.findUnique({where:{id},select:{id:true,email:true,phone:true,status:true,userId:true}});
     if(!current)return NextResponse.json({error:'Dossier introuvable.'},{status:404});
     const update=parsed.data;
+    if(current.userId&&update.email===null)return NextResponse.json({error:'Un compte de connexion doit conserver son adresse e-mail.'},{status:400});
     if(update.email||update.phone){
       const conflict=await db.candidate.findFirst({where:{id:{not:id},OR:[...(update.email?[{email:update.email}]:[]),...(update.phone?[{phone:update.phone}]:[])]},select:{id:true}});
       if(conflict)return NextResponse.json({error:'Une autre fiche utilise déjà cette adresse e-mail ou ce téléphone.'},{status:409});
@@ -50,6 +51,9 @@ export async function PATCH(request:NextRequest,{params}:{params:Promise<{id:str
     const changedFields=Object.keys(update);
     const item=await db.$transaction(async(tx)=>{
       const saved=await tx.candidate.update({where:{id},data:update});
+      if(current.userId){
+        await tx.user.update({where:{id:current.userId},data:{...(update.firstName?{firstName:update.firstName}:{}),...(update.lastName?{lastName:update.lastName}:{}),...(update.firstName||update.lastName?{name:`${update.firstName||saved.firstName} ${update.lastName||saved.lastName}`}:{ }),...(update.email?{email:update.email}:{}),...(update.phone?{phone:update.phone}:{})}});
+      }
       await tx.auditLog.create({data:{actorId:session!.user.id,action:update.status==='ARCHIVED'?'candidate.archived':'candidate.updated',entity:'Candidate',entityId:id,metadata:{changedFields,previousStatus:current.status,newStatus:saved.status}}});
       return saved;
     });
