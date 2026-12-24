@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 
-export default function AttendanceActions({assignmentId}:{assignmentId:string}) {
+export default function AttendanceActions({assignmentId,status}:{assignmentId:string;status:string}) {
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   async function save(status:'ATTENDED'|'ABSENT') {
@@ -13,5 +13,5 @@ export default function AttendanceActions({assignmentId}:{assignmentId:string}) 
     if(!response.ok){setError(result.error||'Erreur');return;}
     window.location.reload();
   }
-  return <div className="attendance-actions"><button disabled={pending} title="Présente" onClick={()=>void save('ATTENDED')}><Check size={13}/></button><button disabled={pending} title="Absente" onClick={()=>void save('ABSENT')}><X size={13}/></button>{error&&<span role="alert">{error}</span>}</div>;
+  return <div className="attendance-actions"><span>{status==='ATTENDED'?'Présente':status==='ABSENT'?'Absente':'À pointer'}</span><button disabled={pending} aria-label="Marquer présente" title="Présente" onClick={()=>void save('ATTENDED')}><Check size={13}/></button><button disabled={pending} aria-label="Marquer absente" title="Absente" onClick={()=>void save('ABSENT')}><X size={13}/></button>{error&&<span role="alert">{error}</span>}</div>;
 }
