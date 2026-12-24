@@ -44,12 +44,44 @@ Les clés utilisent des identifiants stables, les références métier uniques (
 ### Connexion Hostinger MySQL / MariaDB
 
 1. Dans Hostinger, ouvre **Websites → Manage site → Databases**, crée une base et son utilisateur, puis récupère le nom, l’utilisateur, le mot de passe et l’hôte depuis **Connection**.
-2. Pour une application Node déployée sur le même hébergement, renseigne l’hôte local donné par Hostinger (généralement `localhost`) et le port 3306 dans la variable `DATABASE_URL` de la configuration de l’application.
+2. Pour une application Node déployée sur le même hébergement, utilise l’hôte `127.0.0.1` et le port 3306 dans `DATABASE_URL` (Hostinger documente cette forme pour Prisma).
 3. Pour connecter ce dépôt depuis ton ordinateur, active **External connections** pour la base et autorise uniquement l’adresse IP publique utilisée par ta connexion. Hostinger utilise le port 3306 pour les accès MySQL distants. Le nom exact du serveur et les identifiants dépendent de ton compte.
 4. Mets la chaîne complète dans `.env.local` en local ou dans les variables secrètes de l’application hébergée. Ne partage pas le mot de passe ici et ne commit pas `.env.local`.
 5. Avec `DATABASE_URL` configurée, lance `npm run db:generate`, puis `npm run db:deploy` sur la base de production neuve. `npm run db:migrate` est réservé au développement. Lance le seed initial une seule fois avec les variables bootstrap configurées.
 
 Format de chaîne attendu : `mysql://UTILISATEUR:MOT_DE_PASSE@HOTE:3306/NOM_DE_BASE`. Encode les caractères spéciaux du mot de passe comme dans une URL.
+
+### Déploiement de cette application sur Hostinger
+
+Le dépôt est une application Next.js avec SSR, API serveur et Prisma : déploie-la comme **Node.js Web App**, pas comme site statique. Hostinger propose Next.js dans ses presets et prend en charge Node 20, 22 et 24. Choisis Node **22.x** pour ce projet.
+
+Dans Hostinger, importe la branche `main` de ce dépôt et règle :
+
+- Framework : `Next.js`
+- Package manager : `npm`
+- Build command : `npm run hostinger:build`
+- Start command : `npm run start`
+- Root directory : la racine du dépôt
+
+`hostinger:build` applique les migrations Prisma, crée les rôles de base et l’administrateur initial si les variables bootstrap sont renseignées, puis compile Next.js. Il faut créer la base et ajouter les variables d’environnement dans Hostinger **avant le premier build**. Prisma CLI et `tsx` sont des dépendances de production, leurs versions sont fixées, et `postinstall` génère Prisma Client.
+
+Les variables requises sont documentées dans [`.env.hostinger.example`](.env.hostinger.example). Dans Hostinger, crée ces clés (sans commiter les vraies valeurs) :
+
+```dotenv
+DATABASE_URL=mysql://UTILISATEUR:MDP_URL_ENCODE@127.0.0.1:3306/NOM_BASE
+NEXTAUTH_URL=https://votre-domaine.tld
+NEXTAUTH_SECRET=secret_aleatoire_long
+BOOTSTRAP_ADMIN_EMAIL=admin@votre-domaine.tld
+BOOTSTRAP_ADMIN_PASSWORD=mot_de_passe_unique_de_16_caracteres_ou_plus
+AIB_DEMO_MODE=false
+AIB_SEED_DEMO_DATA=false
+```
+
+Pour `DATABASE_URL`, Hostinger affiche l’hôte, le port, le nom de base et l’utilisateur dans **Websites → Manage site → Databases → ta base → Connection**. Pour l’application sur le même hébergement, l’hôte conseillé par les consignes Prisma Hostinger est `127.0.0.1`, port `3306`. Encode les caractères spéciaux du mot de passe pour leur usage dans une URL.
+
+Génère un secret sans le partager : `openssl rand -base64 32`. `NEXTAUTH_URL` doit être l’URL HTTPS finale (ou l’URL temporaire Hostinger au premier lancement). Le mot de passe admin doit faire au moins 16 caractères et ne pas dépasser 72 octets UTF-8. Après le premier déploiement réussi, vérifie la connexion admin puis retire `BOOTSTRAP_ADMIN_EMAIL` et `BOOTSTRAP_ADMIN_PASSWORD` des variables Hostinger; garde-les dans un gestionnaire de secrets si tu en as besoin pour une restauration.
+
+Le fichier `.env.hostinger.example` ne contient que des valeurs fictives; ne remplace pas ces placeholders par des secrets dans Git. Les variables réelles se saisissent dans Hostinger. Les changements poussés sur la branche reliée déclenchent le redéploiement automatique si cette option est activée.
 
 **Emploi** garde une ligne par offre et des colonnes séparées (entreprise, poste, lieu, contrat, salaire, places, compétences, échéance, candidatures). Le statut suit l’activation, l’échéance et les places restantes. L’espace dédié permet de créer une offre, changer sa disponibilité, ajuster places/échéance, suivre les étapes des candidatures et exporter le registre XLSX.
 

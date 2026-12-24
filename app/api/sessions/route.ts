@@ -5,10 +5,12 @@ import { authOptions } from '@/lib/auth-options';
 import { AuthorizationError, requirePermission } from '@/lib/authz';
 import { db } from '@/lib/db';
 import { getScheduleState } from '@/lib/schedule-rules';
+import { createBookedAssignment } from '@/lib/session-booking';
 
 const inputSchema = z.object({
-  trainerId: z.string().cuid(), courseId: z.string().cuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  title: z.string().trim().min(1).max(160), trainerId: z.string().cuid(), courseId: z.string().cuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   slot: z.enum(['MORNING', 'AFTERNOON']), location: z.string().trim().max(160).optional(),
+  candidateIds: z.array(z.string().cuid()).max(6).default([]),
 });
 const activeAssignment: Array<'CONFIRMED' | 'ATTENDED' | 'ABSENT'> = ['CONFIRMED', 'ATTENDED', 'ABSENT'];
 
@@ -24,20 +26,29 @@ export async function GET(request: NextRequest) {
     await requirePermission(session?.user.id, 'schedules:read');
     const params = request.nextUrl.searchParams;
     const selected = parseDate(params.get('date')) || new Date(new Date().toISOString().slice(0, 10));
-    const view = params.get('view') === 'week' ? 'week' : 'day';
+    const view = params.get('view') === 'week' || params.get('view') === 'month' ? params.get('view')! : 'day';
     const start = new Date(selected);
     if (view === 'week') start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+    else if (view === 'month') start.setUTCDate(1);
     const end = new Date(start);
-    end.setUTCDate(end.getUTCDate() + (view === 'week' ? 7 : 1));
+    if (view === 'month') end.setUTCMonth(end.getUTCMonth() + 1);
+    else end.setUTCDate(end.getUTCDate() + (view === 'week' ? 7 : 1));
+    const calendarStart = new Date(start);
+    const calendarEnd = new Date(end);
+    if (view === 'month') {
+      calendarStart.setUTCDate(calendarStart.getUTCDate() - ((calendarStart.getUTCDay() + 6) % 7));
+      calendarEnd.setTime(calendarStart.getTime());
+      calendarEnd.setUTCDate(calendarEnd.getUTCDate() + 42);
+    }
     const roles = session!.user.roles || [];
     const trainerScope = roles.includes('TRAINER') ? { trainer: { userId: session!.user.id } } : {};
     const [sessions, trainers, courses, enrollments] = await Promise.all([
       db.employmentSession.findMany({
-        where: { sessionDate: { gte: start, lt: end }, status:{not:'CANCELLED'}, ...trainerScope, ...(params.get('trainerId') ? { trainerId: params.get('trainerId')! } : {}), ...(params.get('courseId') ? { courseId: params.get('courseId')! } : {}) },
+        where: { sessionDate: { gte: calendarStart, lt: calendarEnd }, status:{not:'CANCELLED'}, ...trainerScope, ...(params.get('trainerId') ? { trainerId: params.get('trainerId')! } : {}), ...(params.get('courseId') ? { courseId: params.get('courseId')! } : {}) },
         orderBy: [{ sessionDate: 'asc' }, { slot: 'asc' }],
         include: { trainer: { include: { user: { select: { firstName: true, lastName: true } } } }, course: { select: { id: true, title: true, category: true, price: true, durationHours: true } }, assignments: { where: { status: { in: activeAssignment } }, include: { candidate: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } }, enrollment: { select: { id: true, status: true } } }, orderBy: { createdAt: 'asc' } } },
       }),
-      roles.includes('TRAINER') ? db.trainer.findMany({ where: { userId: session!.user.id, user: { is: { active: true } } }, select: { id: true, user: { select: { firstName: true, lastName: true } } } }) : db.trainer.findMany({ where:{user:{is:{active:true}}}, select: { id: true, user: { select: { firstName: true, lastName: true } } }, orderBy: { createdAt: 'asc' } }),
+      roles.includes('TRAINER') ? db.trainer.findMany({ where: { userId: session!.user.id, user: { is: { active: true } } }, select: { id: true, user: { select: { firstName: true, lastName: true } }, courses: { select: { courseId: true } } } }) : db.trainer.findMany({ where:{user:{is:{active:true}}}, select: { id: true, user: { select: { firstName: true, lastName: true } }, courses: { select: { courseId: true } } }, orderBy: { createdAt: 'asc' } }),
       db.course.findMany({ where: { status: 'PUBLISHED' }, select: { id: true, title: true, category: true }, orderBy: { title: 'asc' } }),
       roles.includes('TRAINER') ? [] : db.enrollment.findMany({ where: { status: { in: ['APPROVED', 'ACTIVE'] } }, select: { id: true, candidate: { select: { id: true, firstName: true, lastName: true } }, course: { select: { id: true, title: true } } }, orderBy: { enrolledAt: 'desc' }, take: 500 }),
     ]);
@@ -69,13 +80,19 @@ export async function POST(request: NextRequest) {
       if (!enabled?.enabled) return NextResponse.json({ error: 'La formatrice n’est pas disponible sur ce créneau.' }, { status: 409 });
     }
     const created = await db.$transaction(async (tx) => {
-      const item = await tx.employmentSession.create({ data: { trainerId: input.data.trainerId, courseId: input.data.courseId, sessionDate: date, slot: input.data.slot, location: input.data.location || null } });
+      const item = await tx.employmentSession.create({ data: { title: input.data.title, trainerId: input.data.trainerId, courseId: input.data.courseId, sessionDate: date, slot: input.data.slot, location: input.data.location || null } });
+      for (const candidateId of [...new Set(input.data.candidateIds)]) {
+        const enrollment = await tx.enrollment.findFirst({ where: { candidateId, courseId: input.data.courseId, status: { in: ['APPROVED', 'ACTIVE'] } }, select: { id: true } });
+        if (!enrollment) throw Object.assign(new Error('Chaque candidate sélectionnée doit avoir une inscription approuvée à cette formation.'), { status: 400 });
+        await createBookedAssignment(tx, { sessionId: item.id, candidateId, enrollmentId: enrollment.id });
+      }
       await tx.auditLog.create({ data: { actorId: session!.user.id, action: 'schedule.created', entity: 'EmploymentSession', entityId: item.id } });
       return item;
     }, { isolationLevel: 'Serializable' });
     return NextResponse.json({ item: created }, { status: 201 });
   } catch (error) {
     if (error instanceof AuthorizationError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof Error && 'status' in error) return NextResponse.json({ error: error.message }, { status: Number(error.status) });
     if (typeof error === 'object' && error && 'code' in error && error.code === 'P2002') return NextResponse.json({ error: 'Ce créneau existe déjà pour cette formatrice.' }, { status: 409 });
     return NextResponse.json({ error: 'Impossible de créer le créneau.' }, { status: 500 });
   }
@@ -99,7 +116,7 @@ export async function PATCH(request: NextRequest) {
       await tx.auditLog.create({ data: { actorId: actor!.user.id, action: 'schedule.cancelled', entity: 'EmploymentSession', entityId: sessionId } });
       await tx.auditLog.createMany({ data: schedule.assignments.map((a) => ({ actorId: actor!.user.id, action: 'session.assignment.cancelled', entity: 'SessionAssignment', entityId: a.id })) });
       const recipients = [...new Set([actor!.user.id, schedule.trainer.userId, ...schedule.assignments.map((a) => a.candidate.userId)].filter((id): id is string => Boolean(id)))];
-      if (recipients.length) await tx.notification.createMany({ data: recipients.map((userId) => ({ userId, title: 'Séance annulée', body: `${schedule.course.title} du ${schedule.sessionDate.toISOString().slice(0, 10)} (${schedule.slot === 'MORNING' ? '10h00–13h00' : '14h00–17h00'}) a été annulée. Les places ont été libérées.` })) });
+      if (recipients.length) await tx.notification.createMany({ data: recipients.map((userId) => ({ userId, title: 'Séance annulée', body: `${schedule.title} · ${schedule.course.title} du ${schedule.sessionDate.toISOString().slice(0, 10)} (${schedule.slot === 'MORNING' ? '10h00–13h00' : '14h00–17h00'}) a été annulée. Les places ont été libérées.` })) });
       return { cancelledAssignments: schedule.assignments.length };
     }, { isolationLevel: 'Serializable' });
     return NextResponse.json({ ok: true, ...result });
@@ -115,12 +132,12 @@ export async function PUT(request:NextRequest){
  const actor=await getServerSession(authOptions);
  try{
   await requirePermission(actor?.user.id,'schedules:manage');const sessionId=request.nextUrl.searchParams.get('id');if(!sessionId)return NextResponse.json({error:'Séance manquante.'},{status:400});
-  const parsed=z.object({trainerId:z.string().cuid(),courseId:z.string().cuid(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),slot:z.enum(['MORNING','AFTERNOON']),location:z.string().trim().max(160).nullable().optional()}).safeParse(await request.json().catch(()=>null));if(!parsed.success)return NextResponse.json({error:'Vérifie la date, la formation, la formatrice et le créneau.'},{status:400});const date=parseDate(parsed.data.date);if(!date)return NextResponse.json({error:'Date invalide.'},{status:400});
+  const parsed=z.object({title:z.string().trim().min(1).max(160),trainerId:z.string().cuid(),courseId:z.string().cuid(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),slot:z.enum(['MORNING','AFTERNOON']),location:z.string().trim().max(160).nullable().optional()}).safeParse(await request.json().catch(()=>null));if(!parsed.success)return NextResponse.json({error:'Vérifie le titre, la date, la formation, la formatrice et le créneau.'},{status:400});const date=parseDate(parsed.data.date);if(!date)return NextResponse.json({error:'Date invalide.'},{status:400});
   const item=await db.$transaction(async tx=>{await tx.$queryRaw<Array<{id:string}>>`SELECT id FROM EmploymentSession WHERE id = ${sessionId} FOR UPDATE`;const current=await tx.employmentSession.findUnique({where:{id:sessionId},include:{assignments:{where:{status:{in:activeAssignment}}}}});if(!current)throw Object.assign(new Error('Séance introuvable.'),{status:404});if(current.status==='CANCELLED'||current.status==='COMPLETED')throw Object.assign(new Error('Une séance annulée ou terminée ne peut pas être modifiée.'),{status:409});
    const courseTrainer=await tx.courseTrainer.findUnique({where:{courseId_trainerId:{courseId:parsed.data.courseId,trainerId:parsed.data.trainerId}},include:{course:{select:{status:true}},trainer:{include:{user:{select:{active:true}}}}}});if(!courseTrainer||courseTrainer.course.status!=='PUBLISHED'||!courseTrainer.trainer.user?.active)throw Object.assign(new Error('La formatrice doit être associée à cette formation publiée.'),{status:400});if(current.assignments.length&&parsed.data.courseId!==current.courseId)throw Object.assign(new Error('Annule ou déplace les candidates avant de changer la formation.'),{status:409});
    const weeklyCount=await tx.trainerAvailability.count({where:{trainerId:parsed.data.trainerId}});if(weeklyCount){const available=await tx.trainerAvailability.findUnique({where:{trainerId_weekday_slot:{trainerId:parsed.data.trainerId,weekday:date.getUTCDay(),slot:parsed.data.slot}},select:{enabled:true}});if(!available?.enabled)throw Object.assign(new Error('La formatrice est indisponible sur ce jour et ce créneau.'),{status:409});}
    for(const assignment of current.assignments){const collision=await tx.sessionAssignment.findFirst({where:{id:{not:assignment.id},candidateId:assignment.candidateId,sessionDate:date,slot:parsed.data.slot,status:{in:activeAssignment}},select:{id:true}});if(collision)throw Object.assign(new Error('Le changement créerait un chevauchement pour une candidate inscrite.'),{status:409});}
-   const saved=await tx.employmentSession.update({where:{id:sessionId},data:{trainerId:parsed.data.trainerId,courseId:parsed.data.courseId,sessionDate:date,slot:parsed.data.slot,location:parsed.data.location||null}});await tx.sessionAssignment.updateMany({where:{sessionId,status:{in:activeAssignment}},data:{sessionDate:date,slot:parsed.data.slot}});await tx.auditLog.create({data:{actorId:actor!.user.id,action:'schedule.updated',entity:'EmploymentSession',entityId:sessionId,metadata:{date:parsed.data.date,slot:parsed.data.slot,trainerId:parsed.data.trainerId}}});return saved;
+   const saved=await tx.employmentSession.update({where:{id:sessionId},data:{title:parsed.data.title,trainerId:parsed.data.trainerId,courseId:parsed.data.courseId,sessionDate:date,slot:parsed.data.slot,location:parsed.data.location||null}});await tx.sessionAssignment.updateMany({where:{sessionId,status:{in:activeAssignment}},data:{sessionDate:date,slot:parsed.data.slot}});await tx.auditLog.create({data:{actorId:actor!.user.id,action:'schedule.updated',entity:'EmploymentSession',entityId:sessionId,metadata:{date:parsed.data.date,slot:parsed.data.slot,trainerId:parsed.data.trainerId,title:parsed.data.title}}});return saved;
   },{isolationLevel:'Serializable'});return NextResponse.json({item});
  }catch(error){if(error instanceof AuthorizationError)return NextResponse.json({error:error.message},{status:error.status});if(error instanceof Error&&'status'in error)return NextResponse.json({error:error.message},{status:Number(error.status)});if(typeof error==='object'&&error&&'code'in error&&error.code==='P2002')return NextResponse.json({error:'Cette formatrice a déjà une séance à cette date et ce créneau.'},{status:409});return NextResponse.json({error:'Impossible de modifier cette séance.'},{status:500});}
 }

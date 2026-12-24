@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
+import academyLogo from './logo.png';
 import { signOut } from 'next-auth/react';
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CreditCard, Download, FileBadge, FileText, GraduationCap, LayoutDashboard, Menu, MoreHorizontal, Plus, Search, Settings, Sparkles, Users, UserRound, UserRoundPlus, X } from 'lucide-react';
 
@@ -51,7 +53,7 @@ export default function Dashboard({adminName='Hanen AIB'}: {adminName?:string}) 
 
   return <div className="shell">
     <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
-      <div className="brand"><div className="brand-mark">A<span>·</span>B</div><div><strong>AIB</strong><small>MANAGEMENT SYSTEM</small></div><button className="mobile-close" onClick={()=>setMenuOpen(false)} aria-label="Fermer le menu"><X size={18}/></button></div>
+      <div className="brand"><div className="brand-logo-frame"><Image src={academyLogo} alt="Logo de l’Académie Internationale de Beauté" priority/></div><div><strong>AIB</strong><small>MANAGEMENT SYSTEM</small></div><button className="mobile-close" onClick={()=>setMenuOpen(false)} aria-label="Fermer le menu"><X size={18}/></button></div>
       <div className="workspace"><div className="workspace-logo">A</div><div><strong>Académie Internationale</strong><small>de Beauté · Espace admin</small></div><ChevronDown size={15}/></div>
       <nav>{nav.map(group=><section className="nav-group" key={group.title}><h3>{group.title}</h3>{group.items.map(([label, Icon]: any)=><Link key={label} href={moduleHref[label]||'/'} onClick={()=>setMenuOpen(false)} className={`nav-item ${active===label?'selected':''}`}><Icon size={17} strokeWidth={1.7}/><span>{label}</span></Link>)}</section>)}</nav>
       <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={17}/></div><strong>Besoin d’aide ?</strong><p>Notre équipe est là pour vous accompagner.</p><button>Centre d’assistance <span>↗</span></button></div><button className="nav-item settings" onClick={()=>setActive('Paramètres')}><Settings size={17}/> Paramètres</button><div className="sidebar-user"><div className="avatar admin">{adminName.split(' ').slice(0,2).map(x=>x[0]).join('')}</div><div><strong>{adminName}</strong><small>Administratrice</small></div><button className="row-more" title="Se déconnecter" onClick={()=>void signOut({callbackUrl:'/connexion'})} aria-label="Se déconnecter"><MoreHorizontal size={17}/></button></div></div>

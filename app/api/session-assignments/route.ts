@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     const created = await db.$transaction(async (tx) => {
       const { assignment, schedule, enrollment } = await createBookedAssignment(tx, parsed.data);
       await tx.auditLog.create({ data: { actorId: actor!.user.id, action: 'session.assignment.confirmed', entity: 'SessionAssignment', entityId: assignment.id, metadata: { sessionId: schedule.id, candidateId: enrollment.candidateId } } });
-      await notifyUsers(tx, [enrollment.candidate.userId, schedule.trainer.userId, actor!.user.id], 'Nouvelle affectation', `${enrollment.candidate.firstName} ${enrollment.candidate.lastName} est affectée à ${schedule.course.title} le ${schedule.sessionDate.toISOString().slice(0, 10)}.`);
+      await notifyUsers(tx, [enrollment.candidate.userId, schedule.trainer.userId, actor!.user.id], 'Nouvelle affectation', `${enrollment.candidate.firstName} ${enrollment.candidate.lastName} est affectée à ${schedule.title} (${schedule.course.title}) le ${schedule.sessionDate.toISOString().slice(0, 10)}.`);
       return assignment;
     }, { isolationLevel: 'Serializable' });
     return NextResponse.json({ item: created }, { status: 201 });
