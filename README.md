@@ -63,23 +63,25 @@ Dans Hostinger, importe la branche `main` de ce dépôt et règle :
 - Start command : `npm run start`
 - Root directory : la racine du dépôt
 
-`hostinger:build` applique les migrations Prisma, crée les rôles de base et l’administrateur initial si les variables bootstrap sont renseignées, puis compile Next.js. Il faut créer la base et ajouter les variables d’environnement dans Hostinger **avant le premier build**. Prisma CLI et `tsx` sont des dépendances de production, leurs versions sont fixées, et `postinstall` génère Prisma Client.
+`build` compile l’application sans contacter MySQL. Au démarrage, `npm start` exécute le seed qui crée les rôles et synchronise le compte administrateur AIB dans MySQL. Les migrations se lancent séparément depuis un environnement qui peut joindre la base. Prisma CLI et `tsx` sont des dépendances de production, leurs versions sont fixées, et `postinstall` génère Prisma Client.
 
 Les variables requises sont documentées dans [`.env.hostinger.example`](.env.hostinger.example). Dans Hostinger, crée ces clés (sans commiter les vraies valeurs) :
 
 ```dotenv
-DATABASE_URL=mysql://UTILISATEUR:MDP_URL_ENCODE@127.0.0.1:3306/NOM_BASE
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=NOM_BASE
+DB_USER=UTILISATEUR
+DB_PASSWORD=MOT_DE_PASSE
 NEXTAUTH_URL=https://votre-domaine.tld
 NEXTAUTH_SECRET=secret_aleatoire_long
-BOOTSTRAP_ADMIN_EMAIL=admin@votre-domaine.tld
-BOOTSTRAP_ADMIN_PASSWORD=mot_de_passe_unique_de_16_caracteres_ou_plus
 AIB_DEMO_MODE=false
 AIB_SEED_DEMO_DATA=false
 ```
 
-Pour `DATABASE_URL`, Hostinger affiche l’hôte, le port, le nom de base et l’utilisateur dans **Websites → Manage site → Databases → ta base → Connection**. Pour l’application sur le même hébergement, l’hôte conseillé par les consignes Prisma Hostinger est `127.0.0.1`, port `3306`. Encode les caractères spéciaux du mot de passe pour leur usage dans une URL.
+Hostinger affiche l’hôte, le port, le nom de base et l’utilisateur dans **Websites → Manage site → Databases → ta base → Connection**. Pour l’application sur le même hébergement, utilise l’hôte `127.0.0.1` et le port `3306`.
 
-Génère un secret sans le partager : `openssl rand -base64 32`. `NEXTAUTH_URL` doit être l’URL HTTPS finale (ou l’URL temporaire Hostinger au premier lancement). Le mot de passe admin doit faire au moins 16 caractères et ne pas dépasser 72 octets UTF-8. Après le premier déploiement réussi, vérifie la connexion admin puis retire `BOOTSTRAP_ADMIN_EMAIL` et `BOOTSTRAP_ADMIN_PASSWORD` des variables Hostinger; garde-les dans un gestionnaire de secrets si tu en as besoin pour une restauration.
+Génère un secret sans le partager : `openssl rand -base64 32`. `NEXTAUTH_URL` doit être l’URL HTTPS finale (ou l’URL temporaire Hostinger au premier lancement). Le compte administrateur AIB est créé par le seed au démarrage de l’application.
 
 Le fichier `.env.hostinger.example` ne contient que des valeurs fictives; ne remplace pas ces placeholders par des secrets dans Git. Les variables réelles se saisissent dans Hostinger. Les changements poussés sur la branche reliée déclenchent le redéploiement automatique si cette option est activée.
 
@@ -87,7 +89,7 @@ Le fichier `.env.hostinger.example` ne contient que des valeurs fictives; ne rem
 
 ## Démarrage
 
-Node.js 20+ requis. `npm install`, copier `.env.example` vers `.env.local`, renseigner la chaîne MySQL dans `DATABASE_URL`, `NEXTAUTH_SECRET` (au moins 32 octets aléatoires) et les deux variables `BOOTSTRAP_ADMIN_*`, puis lancer `npm run db:generate`, `npm run db:migrate`, `npm run db:seed` et `npm run dev`. Le compte initial n’est créé que si les deux variables bootstrap sont configurées; son mot de passe doit faire au moins 16 caractères et au plus 72 octets. Supprimer les secrets bootstrap de l’environnement après l’initialisation. Le dashboard utilise encore des données de démonstration. Le schéma cible MySQL/MariaDB; les migrations et les workflows DB réels nécessitent une instance accessible; la plateforme n’est pas prête pour la production.
+Node.js 20+ requis. `npm install`, copier `.env.example` vers `.env.local`, renseigner `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `NEXTAUTH_SECRET` et la configuration MySQL, puis lancer `npm run db:generate`, `npm run db:migrate`, `npm run db:seed` et `npm run dev`. Le dashboard utilise encore des données de démonstration. Le schéma cible MySQL/MariaDB; les migrations et les workflows DB réels nécessitent une instance accessible; la plateforme n’est pas prête pour la production.
 
 Pour l’aperçu sans base, un mode de démonstration facultatif accepte `AIB_DEMO_MODE=true` uniquement sous `NODE_ENV=development`, avec `AIB_DEMO_EMAIL` et `AIB_DEMO_PASSWORD`. Il donne accès aux données visuelles du dashboard; il est refusé en production et ne remplace pas un compte stocké en base.
 
