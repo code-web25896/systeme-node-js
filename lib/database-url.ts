@@ -15,5 +15,6 @@ export function getDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
     return `mysql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${encodeURIComponent(name)}`;
   }
   if (env.DATABASE_URL) return env.DATABASE_URL;
+  if (env.AIB_DEMO_MODE === 'true') return 'mysql://demo:demo@localhost:3306/aib_demo';
   throw new Error('Configure DB_NAME, DB_USER et DB_PASSWORD (ou DATABASE_URL).');
 }
