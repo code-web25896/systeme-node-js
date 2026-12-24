@@ -63,7 +63,7 @@ Dans Hostinger, importe la branche `main` de ce dépôt et règle :
 - Start command : `npm run start`
 - Root directory : la racine du dépôt
 
-`build` compile l’application sans contacter MySQL. Au démarrage, `npm start` exécute le seed qui crée les rôles et synchronise le compte administrateur AIB dans MySQL. Les migrations se lancent séparément depuis un environnement qui peut joindre la base. Prisma CLI et `tsx` sont des dépendances de production, leurs versions sont fixées, et `postinstall` génère Prisma Client.
+`build` compile l’application sans contacter MySQL. Les migrations et le seed se lancent séparément depuis un environnement qui peut joindre la base. Pour Hostinger, les migrations sont déjà appliquées; le compte administrateur peut être inséré une fois via le script SQL dans `scripts/hostinger-admin-seed.sql`. Prisma CLI et `tsx` sont des dépendances de production, leurs versions sont fixées, et `postinstall` génère Prisma Client.
 
 Les variables requises sont documentées dans [`.env.hostinger.example`](.env.hostinger.example). Dans Hostinger, crée ces clés (sans commiter les vraies valeurs) :
 
@@ -81,7 +81,7 @@ AIB_SEED_DEMO_DATA=false
 
 Hostinger affiche l’hôte, le port, le nom de base et l’utilisateur dans **Websites → Manage site → Databases → ta base → Connection**. Pour l’application sur le même hébergement, utilise l’hôte `127.0.0.1` et le port `3306`.
 
-Génère un secret sans le partager : `openssl rand -base64 32`. `NEXTAUTH_URL` doit être l’URL HTTPS finale (ou l’URL temporaire Hostinger au premier lancement). Le compte administrateur AIB est créé par le seed au démarrage de l’application.
+Génère un secret sans le partager : `openssl rand -base64 32`. `NEXTAUTH_URL` doit être l’URL HTTPS finale (ou l’URL temporaire Hostinger au premier lancement). Pour créer l’administrateur sur Hostinger, importe `scripts/hostinger-admin-seed.sql` dans phpMyAdmin après avoir sélectionné la base de l’application.
 
 Le fichier `.env.hostinger.example` ne contient que des valeurs fictives; ne remplace pas ces placeholders par des secrets dans Git. Les variables réelles se saisissent dans Hostinger. Les changements poussés sur la branche reliée déclenchent le redéploiement automatique si cette option est activée.
 
