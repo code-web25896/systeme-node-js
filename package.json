@@ -5,15 +5,16 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
-    "hostinger:build": "prisma migrate deploy && npm run db:seed && npm run build",
+    "hostinger:build": "node scripts/prisma-env.mjs npm run hostinger:build:inner",
+    "hostinger:build:inner": "prisma migrate deploy && npm run db:seed && npm run build",
     "start": "next start",
     "lint": "eslint .",
     "test": "tsx --test tests/*.test.ts",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts",
-    "db:verify": "tsx scripts/verify-workflow.ts",
+    "db:migrate": "node scripts/prisma-env.mjs prisma migrate dev",
+    "db:deploy": "node scripts/prisma-env.mjs prisma migrate deploy",
+    "db:seed": "node scripts/prisma-env.mjs tsx prisma/seed.ts",
+    "db:verify": "node scripts/prisma-env.mjs tsx scripts/verify-workflow.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {
