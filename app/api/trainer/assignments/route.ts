@@ -14,8 +14,11 @@ export async function PATCH(request: NextRequest) {
     if (!body.success) return NextResponse.json({ error: 'Présence invalide.' }, { status: 400 });
     const trainer = await db.trainer.findUnique({ where: { userId: session.user.id }, select: { id: true } });
     if (!trainer) return NextResponse.json({ error: 'Profil formatrice introuvable.' }, { status: 404 });
-    const assignment = await db.sessionAssignment.findFirst({ where: { id: body.data.assignmentId, session: { trainerId: trainer.id }, status: 'CONFIRMED' }, include: { candidate: { select: { userId: true, firstName: true, lastName: true } }, session: { select: { sessionDate: true, slot: true } } } });
+    const assignment = await db.sessionAssignment.findFirst({ where: { id: body.data.assignmentId, session: { trainerId: trainer.id }, status: { in: ['CONFIRMED','ATTENDED','ABSENT'] } }, include: { candidate: { select: { userId: true, firstName: true, lastName: true } }, session: { select: { sessionDate: true, slot: true } } } });
     if (!assignment) return NextResponse.json({ error: 'Cette affectation n’existe pas dans votre planning.' }, { status: 404 });
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
+    const sessionDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' }).format(assignment.session.sessionDate);
+    if (sessionDay > today) return NextResponse.json({ error: 'La présence peut être saisie le jour de la séance ou après.' }, { status: 400 });
     const result = await db.$transaction(async (tx) => {
       const updated = await tx.sessionAssignment.update({ where: { id: assignment.id }, data: { status: body.data.status } });
       await tx.attendance.upsert({
