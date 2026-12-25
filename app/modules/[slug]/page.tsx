@@ -31,6 +31,51 @@ const modules = {
 
 type ModuleRow = { [key: string]: string | Date };
 
+type RevenuePeriod = { amount: number; payments: number };
+
+function tunisianDateKey(date: Date) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Tunis', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  const value = (type: string) => parts.find(part => part.type === type)?.value || '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
+function shiftDateKey(dateKey: string, days: number) {
+  const date = new Date(`${dateKey}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function tunisianMidnight(dateKey: string) {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const utcGuess = Date.UTC(year, month - 1, day);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Tunis', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(utcGuess));
+  const value = (type: string) => Number(parts.find(part => part.type === type)?.value || 0);
+  const localAsUtc = Date.UTC(value('year'), value('month') - 1, value('day'), value('hour'), value('minute'), value('second'));
+  return new Date(utcGuess - (localAsUtc - utcGuess));
+}
+
+function dateKeyMonthStart(dateKey: string) {
+  return `${dateKey.slice(0, 7)}-01`;
+}
+
+async function getRevenuePeriod(startKey: string, endKey: string): Promise<RevenuePeriod> {
+  const result = await db.payment.aggregate({
+    where: {
+      status: { in: ['PAID', 'PARTIAL'] },
+      currency: 'TND',
+      paidAt: { gte: tunisianMidnight(startKey), lt: tunisianMidnight(endKey) },
+    },
+    _sum: { amount: true },
+    _count: { _all: true },
+  });
+  return { amount: Number(result._sum.amount || 0), payments: result._count._all };
+}
+
 async function getRows(kind: string) {
   switch (kind) {
     case 'enrollments': return (await db.enrollment.findMany({ take: 100, orderBy: { enrolledAt: 'desc' }, include: { candidate: true, course: true, assignments: { where: { status: { in: ['CONFIRMED', 'ATTENDED', 'ABSENT'] } } }, payments: { where: { status: { in: ['PAID', 'PARTIAL'] } } } } })).map(x => { const balance=calculatePaymentBalance(x.priceAtEnrollment,x.payments); const paid=balance.paid; const total=balance.total; return { id:x.id,name:`INS-${x.id.slice(-7).toUpperCase()}`,candidate:`${x.candidate.firstName} ${x.candidate.lastName}`,email:x.candidate.email,course:x.course.title,amount:`${total.toFixed(3)} ${x.currency}`,paid:`${paid.toFixed(3)} ${x.currency}`,paymentStatus:paid<=0?'NON PAYÉ':paid>=total?'PAYÉ INTÉGRALEMENT':x.payments.length===1?'AVANCE PAYÉE':'PARTIELLEMENT PAYÉ',documents:'Télécharger',sessions:`${x.assignments.length}`,status:x.status,date:x.enrolledAt }; });
@@ -86,6 +131,19 @@ function ModuleRecords({ slug, rows, title, Icon }: { slug: string; rows: Module
   return <section className="panel module-table-panel"><div className="panel-head"><div><h2>{title} · registre</h2><p>{slug === 'inscriptions' ? 'Chaque ligne montre l’inscription, son versement et les justificatifs à télécharger.' : `Données propres au module ${title.toLowerCase()}.`}</p></div></div><div className="candidate-table-scroll"><table className="candidate-table"><thead><tr>{tableColumns.map(column=><th key={column.key}>{column.label}</th>)}</tr></thead><tbody>{rows.map((row,index)=><tr key={`${String(row.name || row.number || row.reference || row.candidate || row.title)}-${index}`}>{tableColumns.map(column=><td key={column.key}>{column.key==='documents'&&slug==='inscriptions'?<span className="enrollment-doc-links"><a href={`/api/enrollments/${String(row.id)}/document?type=attestation`}>Attestation</a><a href={`/api/enrollments/${String(row.id)}/document?type=invoice`}>Facture</a>{String(row.paymentStatus)!=='NON PAYÉ'&&<a href={`/api/enrollments/${String(row.id)}/document?type=receipt`}>Reçu</a>}</span>:column.key==='documents'&&slug==='facturation'&&row.enrollmentId?<a className="enrollment-doc-links" href={`/api/enrollments/${String(row.enrollmentId)}/document?type=invoice`}>Télécharger PDF</a>:column.key==='status'||column.key==='paymentStatus'?<span className={`status ${['ACTIVE','VALIDE','PAID','PUBLISHED','LUE','COMPLETED','PAYÉE'].includes(String(row[column.key]))?'complete':''}`}>{statusLabel(row[column.key])}</span>:format(row[column.key])}</td>)}</tr>)}</tbody></table></div></section>;
 }
 
+function RevenueSummary({ periods }: { periods: { today: RevenuePeriod; week: RevenuePeriod; month: RevenuePeriod } }) {
+  const cards = [
+    { label: 'Aujourd’hui', hint: 'Encaissements du jour', value: periods.today },
+    { label: 'Cette semaine', hint: 'Depuis lundi', value: periods.week },
+    { label: 'Ce mois', hint: 'Depuis le 1er du mois', value: periods.month },
+  ];
+  const formatAmount = (amount: number) => `${amount.toLocaleString('fr-TN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} TND`;
+  return <section className="revenue-summary" aria-label="Encaissements du centre">
+    <div className="revenue-summary-heading"><div><span className="eyebrow"><span className="live-dot"/> SUIVI DES ENCAISSEMENTS</span><h2>Entrées du centre</h2><p>Sommes des paiements reçus, calculées depuis les opérations enregistrées.</p></div><div className="revenue-summary-unit">TND <span>· paiements confirmés</span></div></div>
+    <div className="revenue-summary-grid">{cards.map(card => <article className="revenue-period-card" key={card.label}><div className="revenue-period-top"><span>{card.label}</span><CalendarDays size={17}/></div><strong>{formatAmount(card.value.amount)}</strong><div className="revenue-period-bottom"><span>{card.hint}</span><span>{card.value.payments} paiement{card.value.payments === 1 ? '' : 's'}</span></div></article>)}</div>
+  </section>;
+}
+
 export default async function ModulePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   if(!['inscriptions','formatrices','facturation'].includes(slug))redirect('/modules/inscriptions');
@@ -102,8 +160,25 @@ export default async function ModulePage({ params }: { params: Promise<{ slug: s
   let trainerCourses: {id:string;label:string}[] = [];
   let activeTrainerOptions:{id:string;label:string}[]=[];
   let canCreateCourse=false;
+  let revenuePeriods: { today: RevenuePeriod; week: RevenuePeriod; month: RevenuePeriod } = {
+    today: { amount: 0, payments: 0 }, week: { amount: 0, payments: 0 }, month: { amount: 0, payments: 0 },
+  };
   try {
     rows = await getRows(moduleConfig.kind) as unknown as ModuleRow[];
+    if (slug === 'facturation') {
+      const today = tunisianDateKey(new Date());
+      const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+      const weekStart = shiftDateKey(today, -((weekday + 6) % 7));
+      const monthStart = dateKeyMonthStart(today);
+      const monthStartDate = new Date(`${monthStart}T12:00:00Z`);
+      const nextMonth = new Date(Date.UTC(monthStartDate.getUTCFullYear(), monthStartDate.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+      const [day, week, month] = await Promise.all([
+        getRevenuePeriod(today, shiftDateKey(today, 1)),
+        getRevenuePeriod(weekStart, shiftDateKey(weekStart, 7)),
+        getRevenuePeriod(monthStart, nextMonth),
+      ]);
+      revenuePeriods = { today: day, week, month };
+    }
     if (slug === 'formatrices') {const courses=await db.course.findMany({where:{status:'PUBLISHED'},select:{id:true,title:true},orderBy:{title:'asc'},take:300});trainerCourses=courses.map(course=>({id:course.id,label:course.title}));}
     if (slug === 'inscriptions') {
       const [candidates, courses, trainers] = await Promise.all([
@@ -149,5 +224,5 @@ export default async function ModulePage({ params }: { params: Promise<{ slug: s
   const cta = slug === 'inscriptions' ? <div className="section-actions">{canCreateCourse&&<CourseCreate trainers={activeTrainerOptions} disabled={databaseUnavailable}/>}<EnrollmentCreate candidates={enrollmentCandidates} courses={enrollmentCourses} disabled={databaseUnavailable}/></div> : null;
   const trainerItems=records.map(row=>({id:String(row.id||''),firstName:String(row.firstName||''),lastName:String(row.lastName||''),email:String(row.email||''),phone:String(row.phone||''),country:String(row.country||''),specialties:String(row.specialties||'').split('|').filter(Boolean),languages:String(row.languages||'').split('|').filter(Boolean),courseIds:String(row.courseIds||'').split('|').filter(Boolean),courseNames:String(row.courseNames||'').split('|').filter(Boolean),sessions:Number(row.sessions||0),active:row.active==='true'})) as TrainerItem[];
   const recordsContent=slug==='formatrices'?<TrainerWorkspace initialItems={trainerItems} courses={trainerCourses} disabled={databaseUnavailable}/>:<ModuleRecords slug={slug} rows={records} title={moduleConfig.title} Icon={Icon}/>;
-  return <AdminShell active={moduleConfig.title} adminName={session.user.name || 'Hanen AIB'}><div className="content module-page"><div className="module-crumb"><Link href="/">Dashboard</Link><span>/</span><strong>{moduleConfig.title}</strong></div><div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> AIB MANAGEMENT SYSTEM</div><h1>{moduleConfig.title}</h1><p>{moduleConfig.description}</p></div><div className="module-hero-actions">{cta}<div className="module-title-icon"><Icon size={22}/></div></div></div>{databaseUnavailable&&<section className="demo-banner module-demo-banner" role="status"><span className="module-demo-pill">BASE INDISPONIBLE</span><span>Connexion MySQL/MariaDB indisponible. Aucune donnée fictive n’est affichée; configure la base pour enregistrer les opérations.</span></section>}<section className="metrics module-metrics"><article className="metric-card"><div className="metric-top"><span>{metric[0]}</span><div className="metric-icon gold"><Icon size={17}/></div></div><div className="metric-value">{metric[1]}</div><div className="metric-bottom">{databaseUnavailable?'Base de données indisponible':'D’après les dossiers enregistrés'}</div></article><article className="metric-card"><div className="metric-top"><span>{metric[2]}</span><div className="metric-icon green"><ArrowUpRight size={17}/></div></div><div className="metric-value">{metric[3]}</div><div className="metric-bottom">Indicateur propre à {moduleConfig.title.toLowerCase()}</div></article></section>{recordsContent}<p className="module-footnote">{databaseUnavailable?'Aucune donnée affichée · Reconnecte MySQL/MariaDB pour charger les enregistrements.':`Espace dédié · ${moduleConfig.description}`}</p></div></AdminShell>;
+  return <AdminShell active={moduleConfig.title} adminName={session.user.name || 'Hanen AIB'}><div className="content module-page"><div className="module-crumb"><Link href="/">Dashboard</Link><span>/</span><strong>{moduleConfig.title}</strong></div><div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> AIB MANAGEMENT SYSTEM</div><h1>{moduleConfig.title}</h1><p>{moduleConfig.description}</p></div><div className="module-hero-actions">{cta}<div className="module-title-icon"><Icon size={22}/></div></div></div>{databaseUnavailable&&<section className="demo-banner module-demo-banner" role="status"><span className="module-demo-pill">BASE INDISPONIBLE</span><span>Connexion MySQL/MariaDB indisponible. Aucune donnée fictive n’est affichée; configure la base pour enregistrer les opérations.</span></section>}{slug==='facturation'&&<RevenueSummary periods={revenuePeriods}/>}<section className="metrics module-metrics"><article className="metric-card"><div className="metric-top"><span>{metric[0]}</span><div className="metric-icon gold"><Icon size={17}/></div></div><div className="metric-value">{metric[1]}</div><div className="metric-bottom">{databaseUnavailable?'Base de données indisponible':'D’après les dossiers enregistrés'}</div></article><article className="metric-card"><div className="metric-top"><span>{metric[2]}</span><div className="metric-icon green"><ArrowUpRight size={17}/></div></div><div className="metric-value">{metric[3]}</div><div className="metric-bottom">Indicateur propre à {moduleConfig.title.toLowerCase()}</div></article></section>{recordsContent}<p className="module-footnote">{databaseUnavailable?'Aucune donnée affichée · Reconnecte MySQL/MariaDB pour charger les enregistrements.':`Espace dédié · ${moduleConfig.description}`}</p></div></AdminShell>;
 }
