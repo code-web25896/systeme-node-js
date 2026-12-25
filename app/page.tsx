@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
-import { CalendarDays, GraduationCap, UserRoundPlus, Users } from 'lucide-react';
+import Link from 'next/link';
+import { CalendarDays, Download, FileBadge, GraduationCap, UserRoundPlus, Users } from 'lucide-react';
 import { authOptions } from '@/lib/auth-options';
 import { AuthorizationError, requirePermission } from '@/lib/authz';
 import { db } from '@/lib/db';
@@ -34,15 +35,18 @@ export default async function HomePage() {
   const weekEnd = new Date(weekStart);
   weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
   let stats = { candidates: 0, enrollments: 0, trainers: 0, sessions: 0 };
+  let recentEnrollments: { id: string; firstName: string; lastName: string; course: string; enrolledAt: Date; hasPayment: boolean }[] = [];
   let unavailable = false;
   try {
-    const [candidates, enrollments, trainers, sessions] = await Promise.all([
+    const [candidates, enrollments, trainers, sessions, documents] = await Promise.all([
       db.candidate.count({ where: { status: { not: 'ARCHIVED' } } }),
       db.enrollment.count({ where: { status: { in: ['APPROVED', 'ACTIVE'] } } }),
       db.trainer.count({ where: { user: { is: { active: true } } } }),
       db.employmentSession.count({ where: { sessionDate: { gte: weekStart, lt: weekEnd }, status: { not: 'CANCELLED' } } }),
+      db.enrollment.findMany({ take: 5, orderBy: { enrolledAt: 'desc' }, include: { candidate: { select: { firstName: true, lastName: true } }, course: { select: { title: true } }, payments: { where: { status: { in: ['PAID', 'PARTIAL'] } }, select: { id: true }, take: 1 } } }),
     ]);
     stats = { candidates, enrollments, trainers, sessions };
+    recentEnrollments = documents.map(item => ({ id: item.id, firstName: item.candidate.firstName, lastName: item.candidate.lastName, course: item.course.title, enrolledAt: item.enrolledAt, hasPayment: item.payments.length > 0 }));
   } catch {
     unavailable = true;
   }
@@ -57,6 +61,7 @@ export default async function HomePage() {
         <article><span className="admin-home-icon blue"><UserRoundPlus size={19}/></span><div><small>Formatrices actives</small><strong>{stats.trainers}</strong></div></article>
         <article><span className="admin-home-icon rose"><CalendarDays size={19}/></span><div><small>Séances cette semaine</small><strong>{stats.sessions}</strong></div></article>
       </section>
+      <section className="admin-documents panel"><header><div><div className="eyebrow"><span className="live-dot"/> DOCUMENTS ADMINISTRATIFS</div><h2>Attestations d’inscription</h2><p>Télécharge un document officiel à partir d’une inscription enregistrée.</p></div><Link href="/modules/inscriptions">Toutes les inscriptions</Link></header>{recentEnrollments.length ? <div className="admin-document-list">{recentEnrollments.map(item => <article key={item.id}><span className="admin-document-icon"><FileBadge size={18}/></span><div className="admin-document-person"><strong>{item.firstName} {item.lastName}</strong><span>{item.course} · inscrit(e) le {new Intl.DateTimeFormat('fr-TN',{dateStyle:'medium',timeZone:'UTC'}).format(item.enrolledAt)}</span></div><div className="admin-document-actions"><a href={`/api/enrollments/${item.id}/document?type=attestation`}><Download size={14}/> Attestation</a>{item.hasPayment && <a href={`/api/enrollments/${item.id}/document?type=receipt`}><Download size={14}/> Reçu</a>}</div></article>)}</div> : <p className="admin-document-empty">Aucune inscription enregistrée pour le moment.</p>}</section>
       <DailyAttendance initialDate={today}/>
     </div>
   </AdminShell>;
