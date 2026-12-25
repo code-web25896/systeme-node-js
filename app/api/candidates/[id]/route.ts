@@ -64,3 +64,41 @@ export async function PATCH(request:NextRequest,{params}:{params:Promise<{id:str
     return NextResponse.json({error:'Impossible d’enregistrer les modifications.'},{status:500});
   }
 }
+
+export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const session = await getServerSession(authOptions);
+  try {
+    await requirePermission(session?.user.id, 'candidates:write');
+    const { id } = await params;
+    const candidate = await db.candidate.findUnique({
+      where: { id },
+      include: { enrollments: { select: { id: true } } },
+    });
+    if (!candidate) return NextResponse.json({ error: 'Dossier candidate introuvable.' }, { status: 404 });
+
+    await db.$transaction(async tx => {
+      const enrollmentIds = candidate.enrollments.map(enrollment => enrollment.id);
+      if (enrollmentIds.length) {
+        const payments = await tx.payment.findMany({ where: { enrollmentId: { in: enrollmentIds } }, select: { id: true } });
+        const paymentIds = payments.map(payment => payment.id);
+        if (paymentIds.length) {
+          await tx.auditLog.deleteMany({ where: { paymentId: { in: paymentIds } } });
+          await tx.payment.deleteMany({ where: { id: { in: paymentIds } } });
+        }
+        await tx.invoice.deleteMany({ where: { enrollmentId: { in: enrollmentIds } } });
+        await tx.evaluation.deleteMany({ where: { enrollmentId: { in: enrollmentIds } } });
+        await tx.sessionAssignment.deleteMany({ where: { enrollmentId: { in: enrollmentIds } } });
+        await tx.attendance.deleteMany({ where: { enrollmentId: { in: enrollmentIds } } });
+        await tx.enrollment.deleteMany({ where: { id: { in: enrollmentIds } } });
+      }
+      if (candidate.userId) await tx.user.update({ where: { id: candidate.userId }, data: { active: false } });
+      await tx.auditLog.create({ data: { actorId: session!.user.id, action: 'candidate.deleted', entity: 'Candidate', entityId: id, metadata: { enrollmentsRemoved: enrollmentIds.length } } });
+      await tx.candidate.delete({ where: { id } });
+    });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    if (error instanceof AuthorizationError) return NextResponse.json({ error: error.message }, { status: error.status });
+    console.error('Candidate deletion failed:', error);
+    return NextResponse.json({ error: 'Impossible de supprimer ce dossier candidate et ses données liées.' }, { status: 500 });
+  }
+}

@@ -23,6 +23,8 @@ export default async function CandidatesPage({searchParams}:{searchParams:Promis
   let total = 0;
   let databaseUnavailable = false;
   const query=(await searchParams).q?.trim().slice(0,120) || '';
+  let canManageCandidates = false;
+  try { await requirePermission(session.user.id, 'candidates:write'); canManageCandidates = true; } catch { canManageCandidates = false; }
   const where=query?{OR:[{firstName:{contains:query}},{lastName:{contains:query}},{email:{contains:query}}]}:{};
   try {
     const [items, publishedCourses, candidateCount] = await Promise.all([
@@ -41,5 +43,5 @@ export default async function CandidatesPage({searchParams}:{searchParams:Promis
     databaseUnavailable = true;
     console.warn('Candidates: données non chargées car MySQL/MariaDB ne répond pas.');
   }
-  return <AdminShell active="Candidates" adminName={session.user.name || 'Hanen AIB'}><CandidatesClient initialItems={serializable} initialTotal={total} courses={courses} databaseUnavailable={databaseUnavailable} initialSearch={query}/></AdminShell>;
+  return <AdminShell active="Candidates" adminName={session.user.name || 'Hanen AIB'}><CandidatesClient initialItems={serializable} initialTotal={total} courses={courses} databaseUnavailable={databaseUnavailable} initialSearch={query} canManage={canManageCandidates}/></AdminShell>;
 }
