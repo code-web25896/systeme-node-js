@@ -80,6 +80,13 @@ export async function POST(request: NextRequest) {
       if (!enabled?.enabled) return NextResponse.json({ error: 'La formatrice n’est pas disponible sur ce créneau.' }, { status: 409 });
     }
     const created = await db.$transaction(async (tx) => {
+      const previous = await tx.employmentSession.findUnique({ where: { trainerId_sessionDate_slot: { trainerId: input.data.trainerId, sessionDate: date, slot: input.data.slot } }, select: { id: true, status: true } });
+      if (previous?.status === 'CANCELLED') {
+        // Older versions only hid cancelled slots. Remove that tombstone so the
+        // same trainer can be scheduled again at the now-free time.
+        await tx.sessionAssignment.deleteMany({ where: { sessionId: previous.id } });
+        await tx.employmentSession.delete({ where: { id: previous.id } });
+      }
       const item = await tx.employmentSession.create({ data: { title: input.data.title, trainerId: input.data.trainerId, courseId: input.data.courseId, sessionDate: date, slot: input.data.slot, location: input.data.location || null } });
       for (const candidateId of [...new Set(input.data.candidateIds)]) {
         const enrollment = await tx.enrollment.findFirst({ where: { candidateId, courseId: input.data.courseId, status: { in: ['APPROVED', 'ACTIVE'] } }, select: { id: true } });
@@ -125,6 +132,40 @@ export async function PATCH(request: NextRequest) {
     if (error instanceof Error && 'status' in error) return NextResponse.json({ error: error.message }, { status: Number(error.status) });
     if (typeof error === 'object' && error && 'code' in error && error.code === 'P2034') return NextResponse.json({ error: 'Modification concurrente détectée. Réessayez.' }, { status: 409 });
     return NextResponse.json({ error: 'Impossible d’annuler cette séance.' }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  const actor = await getServerSession(authOptions);
+  try {
+    await requirePermission(actor?.user.id, 'schedules:manage');
+    const sessionId = request.nextUrl.searchParams.get('id');
+    if (!sessionId) return NextResponse.json({ error: 'Séance manquante.' }, { status: 400 });
+    const result = await db.$transaction(async (tx) => {
+      await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM EmploymentSession WHERE id = ${sessionId} FOR UPDATE`;
+      const schedule = await tx.employmentSession.findUnique({
+        where: { id: sessionId },
+        include: {
+          course: { select: { title: true } },
+          trainer: { select: { userId: true } },
+          assignments: { include: { candidate: { select: { userId: true } } } },
+        },
+      });
+      if (!schedule) throw Object.assign(new Error('Séance introuvable.'), { status: 404 });
+      const recipients = [...new Set([schedule.trainer.userId, ...schedule.assignments.map((item) => item.candidate.userId)].filter((id): id is string => Boolean(id)))];
+      if (recipients.length) await tx.notification.createMany({ data: recipients.map((userId) => ({ userId, title: 'Séance supprimée', body: `${schedule.title} · ${schedule.course.title} du ${schedule.sessionDate.toISOString().slice(0, 10)} a été supprimée du planning.` })) });
+      await tx.auditLog.create({ data: { actorId: actor!.user.id, action: 'schedule.deleted', entity: 'EmploymentSession', entityId: schedule.id, metadata: { title: schedule.title, date: schedule.sessionDate.toISOString().slice(0, 10), slot: schedule.slot, deletedAssignments: schedule.assignments.length } } });
+      await tx.auditLog.createMany({ data: schedule.assignments.map((item) => ({ actorId: actor!.user.id, action: 'session.assignment.deleted', entity: 'SessionAssignment', entityId: item.id })) });
+      await tx.sessionAssignment.deleteMany({ where: { sessionId } });
+      await tx.employmentSession.delete({ where: { id: sessionId } });
+      return { deletedAssignments: schedule.assignments.length };
+    }, { isolationLevel: 'Serializable' });
+    return NextResponse.json({ ok: true, ...result });
+  } catch (error) {
+    if (error instanceof AuthorizationError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof Error && 'status' in error) return NextResponse.json({ error: error.message }, { status: Number(error.status) });
+    if (typeof error === 'object' && error && 'code' in error && error.code === 'P2034') return NextResponse.json({ error: 'Modification concurrente détectée. Réessayez.' }, { status: 409 });
+    return NextResponse.json({ error: 'Impossible de supprimer cette séance.' }, { status: 500 });
   }
 }
 
