@@ -1,5 +1,63 @@
-import {redirect} from 'next/navigation';
-import {getServerSession} from 'next-auth';
-import {authOptions} from '@/lib/auth-options';
-export const dynamic='force-dynamic';
-export default async function HomePage(){const session=await getServerSession(authOptions);if(!session?.user?.id)redirect('/connexion');const roles=session.user.roles||[];if(roles.includes('TRAINER')&&!roles.some(role=>['SUPER_ADMIN','ADMIN','ACADEMIC_MANAGER'].includes(role)))redirect('/espace-formatrice');if(roles.includes('STUDENT')&&!roles.some(role=>['SUPER_ADMIN','ADMIN','ENROLLMENT_MANAGER'].includes(role)))redirect('/espace-candidate');redirect('/modules/inscriptions');}
+import { redirect } from 'next/navigation';
+import { getServerSession } from 'next-auth';
+import { CalendarDays, GraduationCap, UserRoundPlus, Users } from 'lucide-react';
+import { authOptions } from '@/lib/auth-options';
+import { AuthorizationError, requirePermission } from '@/lib/authz';
+import { db } from '@/lib/db';
+import AdminShell from './admin-shell';
+import DailyAttendance from './attendance/daily-attendance';
+
+export const dynamic = 'force-dynamic';
+
+function tunisianDate() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
+}
+
+function mondayOfWeek(date: Date) {
+  const monday = new Date(date);
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  return monday;
+}
+
+export default async function HomePage() {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) redirect('/connexion');
+  const roles = session.user.roles || [];
+  if (roles.includes('TRAINER') && !roles.some(role => ['SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER'].includes(role))) redirect('/espace-formatrice');
+  if (roles.includes('STUDENT') && !roles.some(role => ['SUPER_ADMIN', 'ADMIN', 'ENROLLMENT_MANAGER'].includes(role))) redirect('/espace-candidate');
+  try { await requirePermission(session.user.id, 'dashboard:read'); }
+  catch (error) { if (error instanceof AuthorizationError) redirect('/connexion'); throw error; }
+
+  const today = tunisianDate();
+  const day = new Date(`${today}T00:00:00.000Z`);
+  const weekStart = mondayOfWeek(day);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
+  let stats = { candidates: 0, enrollments: 0, trainers: 0, sessions: 0 };
+  let unavailable = false;
+  try {
+    const [candidates, enrollments, trainers, sessions] = await Promise.all([
+      db.candidate.count({ where: { status: { not: 'ARCHIVED' } } }),
+      db.enrollment.count({ where: { status: { in: ['APPROVED', 'ACTIVE'] } } }),
+      db.trainer.count({ where: { user: { is: { active: true } } } }),
+      db.employmentSession.count({ where: { sessionDate: { gte: weekStart, lt: weekEnd }, status: { not: 'CANCELLED' } } }),
+    ]);
+    stats = { candidates, enrollments, trainers, sessions };
+  } catch {
+    unavailable = true;
+  }
+  return <AdminShell active="Dashboard" adminName={session.user.name || 'Administration AIB'}>
+    <div className="content admin-home">
+      <div className="module-crumb"><strong>Dashboard</strong><span>/</span><span>Vue d’ensemble</span></div>
+      <section className="admin-home-heading"><div><div className="eyebrow"><span className="live-dot"/> PILOTAGE DE L’ACADÉMIE</div><h1>Bonjour{session.user.name ? `, ${session.user.name.split(' ')[0]}` : ''}</h1><p>Les dossiers, les séances et les présences de l’académie, au même endroit.</p></div><div className="admin-home-date"><CalendarDays size={17}/>{new Intl.DateTimeFormat('fr-TN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Tunis' }).format(new Date())}</div></section>
+      {unavailable && <div className="dashboard-db-error" role="status">Les indicateurs ne sont pas disponibles : vérifie la connexion à la base de données.</div>}
+      <section className="admin-home-metrics" aria-label="Indicateurs de l’académie">
+        <article><span className="admin-home-icon sand"><Users size={19}/></span><div><small>Candidates actives</small><strong>{stats.candidates}</strong></div></article>
+        <article><span className="admin-home-icon sage"><GraduationCap size={19}/></span><div><small>Inscriptions confirmées</small><strong>{stats.enrollments}</strong></div></article>
+        <article><span className="admin-home-icon blue"><UserRoundPlus size={19}/></span><div><small>Formatrices actives</small><strong>{stats.trainers}</strong></div></article>
+        <article><span className="admin-home-icon rose"><CalendarDays size={19}/></span><div><small>Séances cette semaine</small><strong>{stats.sessions}</strong></div></article>
+      </section>
+      <DailyAttendance initialDate={today}/>
+    </div>
+  </AdminShell>;
+}
