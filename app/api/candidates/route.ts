@@ -14,7 +14,7 @@ const createSchema = z.object({
   address: z.string().trim().min(3).max(191),
   country: z.string().trim().max(80).optional().transform((value) => value || undefined),
   city: z.string().trim().max(100).optional().transform((value) => value || undefined),
-  courseId: z.string().cuid().optional(),
+  courseId: z.union([z.string().cuid(), z.literal('')]).optional().transform(value => value || undefined),
   initialPayment: z.coerce.number().min(0).max(1_000_000).default(0),
   method: z.enum(['CASH','BANK_TRANSFER','CARD','OTHER']).default('CASH'),
 });
