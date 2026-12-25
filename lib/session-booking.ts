@@ -18,6 +18,7 @@ export async function createBookedAssignment(tx: Prisma.TransactionClient, input
   if (!enrollment || enrollment.candidate.status === 'ARCHIVED' || enrollment.candidateId !== input.candidateId || enrollment.courseId !== schedule.courseId || !['APPROVED', 'ACTIVE'].includes(enrollment.status)) {
     throw new SessionBookingError('La candidate doit avoir une inscription approuvée à la formation de cette séance.', 400);
   }
+  if (enrollment.deliveryMode !== schedule.deliveryMode) throw new SessionBookingError('La modalité de la séance doit correspondre à celle de l’inscription.', 409);
   const occupied = await tx.sessionAssignment.count({ where: { sessionId: schedule.id, status: { in: occupiedSessionStatuses } } });
   if (occupied >= 6) throw new SessionBookingError('Cette séance est complète (6 candidates maximum).', 409);
   const collision = await tx.sessionAssignment.findFirst({ where: { candidateId: input.candidateId, sessionDate: schedule.sessionDate, slot: schedule.slot, status: { in: occupiedSessionStatuses } }, select: { id: true } });

@@ -1,12 +1,13 @@
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import Link from 'next/link';
-import { CalendarDays, Download, FileBadge, GraduationCap, UserRoundPlus, Users } from 'lucide-react';
+import { CalendarDays, Download, FileBadge, GraduationCap, KeyRound, UserRoundPlus, Users } from 'lucide-react';
 import { authOptions } from '@/lib/auth-options';
 import { AuthorizationError, requirePermission } from '@/lib/authz';
 import { db } from '@/lib/db';
 import AdminShell from './admin-shell';
 import DailyAttendance from './attendance/daily-attendance';
+import CourseCatalogAdmin, { type AdminCourse } from './modules/course-catalog-admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,16 +38,22 @@ export default async function HomePage() {
   let stats = { candidates: 0, enrollments: 0, trainers: 0, sessions: 0 };
   let recentEnrollments: { id: string; firstName: string; lastName: string; course: string; enrolledAt: Date; hasPayment: boolean }[] = [];
   let unavailable = false;
+  let courses: AdminCourse[] = [];
+  let trainersForCourses: { id: string; firstName: string; lastName: string }[] = [];
   try {
-    const [candidates, enrollments, trainers, sessions, documents] = await Promise.all([
+    const [candidates, enrollments, trainers, sessions, documents, courseRows, trainerRows] = await Promise.all([
       db.candidate.count({ where: { status: { not: 'ARCHIVED' } } }),
       db.enrollment.count({ where: { status: { in: ['APPROVED', 'ACTIVE'] } } }),
       db.trainer.count({ where: { user: { is: { active: true } } } }),
       db.employmentSession.count({ where: { sessionDate: { gte: weekStart, lt: weekEnd }, status: { not: 'CANCELLED' } } }),
       db.enrollment.findMany({ take: 5, orderBy: { enrolledAt: 'desc' }, include: { candidate: { select: { firstName: true, lastName: true } }, course: { select: { title: true } }, payments: { where: { status: { in: ['PAID', 'PARTIAL'] } }, select: { id: true }, take: 1 } } }),
+      db.course.findMany({ orderBy: [{ status: 'asc' }, { title: 'asc' }], include: { trainers: { select: { trainerId: true } }, _count: { select: { enrollments: true } } } }),
+      db.trainer.findMany({ where: { user: { is: { active: true } } }, select: { id: true, user: { select: { firstName: true, lastName: true } } }, orderBy: { createdAt: 'asc' } }),
     ]);
     stats = { candidates, enrollments, trainers, sessions };
     recentEnrollments = documents.map(item => ({ id: item.id, firstName: item.candidate.firstName, lastName: item.candidate.lastName, course: item.course.title, enrolledAt: item.enrolledAt, hasPayment: item.payments.length > 0 }));
+    courses = courseRows.map(item => ({ ...item, price: item.price.toString(), trainers: item.trainers }));
+    trainersForCourses = trainerRows.map(item => ({ id: item.id, firstName: item.user?.firstName || 'Formatrice', lastName: item.user?.lastName || '' }));
   } catch {
     unavailable = true;
   }
@@ -63,6 +70,8 @@ export default async function HomePage() {
       </section>
       <section className="admin-documents panel"><header><div><div className="eyebrow"><span className="live-dot"/> DOCUMENTS ADMINISTRATIFS</div><h2>Attestations d’inscription</h2><p>Télécharge un document officiel à partir d’une inscription enregistrée.</p></div><Link href="/modules/inscriptions">Toutes les inscriptions</Link></header>{recentEnrollments.length ? <div className="admin-document-list">{recentEnrollments.map(item => <article key={item.id}><span className="admin-document-icon"><FileBadge size={18}/></span><div className="admin-document-person"><strong>{item.firstName} {item.lastName}</strong><span>{item.course} · inscrit(e) le {new Intl.DateTimeFormat('fr-TN',{dateStyle:'medium',timeZone:'UTC'}).format(item.enrolledAt)}</span></div><div className="admin-document-actions"><a href={`/api/enrollments/${item.id}/document?type=attestation`}><Download size={14}/> Attestation</a>{item.hasPayment && <a href={`/api/enrollments/${item.id}/document?type=receipt`}><Download size={14}/> Reçu</a>}</div></article>)}</div> : <p className="admin-document-empty">Aucune inscription enregistrée pour le moment.</p>}</section>
       <DailyAttendance initialDate={today}/>
+      <CourseCatalogAdmin courses={courses} trainers={trainersForCourses}/>
+      <section className="admin-account-hub panel"><div className="admin-account-hub-copy"><span><KeyRound size={17}/></span><div><div className="eyebrow">ACCÈS ET SÉCURITÉ</div><h2>Gestion des comptes</h2><p>Crée un accès, réinitialise un mot de passe ou désactive un compte depuis la fiche de la personne.</p></div></div><div className="admin-account-hub-links"><Link href="/candidates"><Users size={16}/> Comptes candidates <span>→</span></Link><Link href="/modules/formatrices"><GraduationCap size={16}/> Comptes formatrices <span>→</span></Link></div></section>
     </div>
   </AdminShell>;
 }

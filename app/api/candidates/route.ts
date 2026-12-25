@@ -15,6 +15,7 @@ const createSchema = z.object({
   country: z.string().trim().max(80).optional().transform((value) => value || undefined),
   city: z.string().trim().max(100).optional().transform((value) => value || undefined),
   courseId: z.union([z.string().cuid(), z.literal('')]).optional().transform(value => value || undefined),
+  deliveryMode:z.enum(['IN_PERSON','ONLINE']).default('IN_PERSON'),
   initialPayment: z.coerce.number().min(0).max(1_000_000).default(0),
   method: z.enum(['CASH','BANK_TRANSFER','CARD','OTHER']).default('CASH'),
 });
@@ -67,7 +68,7 @@ export async function POST(request: NextRequest) {
     try { body = await request.json(); } catch { return NextResponse.json({ error: 'Corps de requête invalide.' }, { status: 400 }); }
     const parsed = createSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: 'Vérifiez les champs du formulaire.' }, { status: 400 });
-    const { courseId, initialPayment, method, ...data } = parsed.data;
+    const { courseId, deliveryMode, initialPayment, method, ...data } = parsed.data;
     const course = courseId ? await db.course.findUnique({ where: { id: courseId }, select: { id: true, status: true, price: true, currency: true } }) : null;
     if (courseId && (!course || course.status !== 'PUBLISHED')) return NextResponse.json({ error: 'Formation indisponible.' }, { status: 400 });
     if(!course&&initialPayment>0)return NextResponse.json({error:'Choisis une formation pour enregistrer un versement.'},{status:400});
@@ -77,7 +78,7 @@ export async function POST(request: NextRequest) {
 
     const candidate = await db.$transaction(async (tx) => {
       const created = await tx.candidate.create({data:{...data,email:data.email||null,ownerId:session!.user.id,status:course?'ENROLLED':'NEW'}});
-      if(course){const enrollment=await tx.enrollment.create({data:{candidateId:created.id,courseId:course.id,status:'APPROVED',priceAtEnrollment:course.price,currency:course.currency}});await tx.invoice.create({data:{number:`AIB-${new Date().getFullYear()}-${enrollment.id.slice(-8).toUpperCase()}`,enrollmentId:enrollment.id,amount:course.price,currency:course.currency}});if(initialPayment>0)await tx.payment.create({data:{enrollmentId:enrollment.id,amount:initialPayment,currency:course.currency,method,status:initialPayment>=Number(course.price)?'PAID':'PARTIAL',paidAt:new Date(),reference:`PAY-${enrollment.id.slice(-9).toUpperCase()}`}});const sessions=await tx.employmentSession.findMany({where:{courseId:course.id,status:'AVAILABLE',sessionDate:{gte:new Date(new Date().toISOString().slice(0,10))}},include:{assignments:{where:{status:{in:['CONFIRMED','ATTENDED','ABSENT']}},select:{id:true}}},orderBy:[{sessionDate:'asc'},{slot:'asc'}],take:60});for(const slot of sessions){if(slot.assignments.length>=6)continue;try{await createBookedAssignment(tx,{sessionId:slot.id,candidateId:created.id,enrollmentId:enrollment.id});break;}catch(error){if(error instanceof SessionBookingError)continue;throw error;}}}
+      if(course){const enrollment=await tx.enrollment.create({data:{candidateId:created.id,courseId:course.id,deliveryMode,status:'APPROVED',priceAtEnrollment:course.price,currency:course.currency}});await tx.invoice.create({data:{number:`AIB-${new Date().getFullYear()}-${enrollment.id.slice(-8).toUpperCase()}`,enrollmentId:enrollment.id,amount:course.price,currency:course.currency}});if(initialPayment>0)await tx.payment.create({data:{enrollmentId:enrollment.id,amount:initialPayment,currency:course.currency,method,status:initialPayment>=Number(course.price)?'PAID':'PARTIAL',paidAt:new Date(),reference:`PAY-${enrollment.id.slice(-9).toUpperCase()}`}});const sessions=await tx.employmentSession.findMany({where:{courseId:course.id,deliveryMode,status:'AVAILABLE',sessionDate:{gte:new Date(new Date().toISOString().slice(0,10))}},include:{assignments:{where:{status:{in:['CONFIRMED','ATTENDED','ABSENT']}},select:{id:true}}},orderBy:[{sessionDate:'asc'},{slot:'asc'}],take:60});for(const slot of sessions){if(slot.assignments.length>=6)continue;try{await createBookedAssignment(tx,{sessionId:slot.id,candidateId:created.id,enrollmentId:enrollment.id});break;}catch(error){if(error instanceof SessionBookingError)continue;throw error;}}}
       await tx.auditLog.createMany({ data: [
         { actorId: session!.user.id, action: 'candidate.created', entity: 'Candidate', entityId: created.id },
         ...(course ? [{ actorId: session!.user.id, action: 'enrollment.approved', entity: 'Candidate', entityId: created.id, metadata: { courseId: course.id } }] : []),

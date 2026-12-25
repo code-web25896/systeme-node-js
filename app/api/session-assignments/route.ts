@@ -65,7 +65,7 @@ export async function PATCH(request: NextRequest) {
       }
       if (targetId === current.sessionId) throw new SessionBookingError('Choisissez une autre séance pour déplacer la candidate.', 400);
       const target = await tx.employmentSession.findUnique({ where: { id: targetId }, include: { trainer: { include: { user: true } }, course: true } });
-      if (!target || target.status === 'CANCELLED' || target.status === 'COMPLETED' || target.courseId !== current.courseId) throw new SessionBookingError('La nouvelle séance doit être disponible et concerner la même formation.', 400);
+      if (!target || target.status === 'CANCELLED' || target.status === 'COMPLETED' || target.courseId !== current.courseId || target.deliveryMode !== current.enrollment.deliveryMode) throw new SessionBookingError('La nouvelle séance doit être disponible et correspondre à la formation et à la modalité d’inscription.', 400);
       const occupied = await tx.sessionAssignment.count({ where: { sessionId: target.id, status: { in: occupiedSessionStatuses } } });
       if (occupied >= 6) throw new SessionBookingError('La nouvelle séance est complète.', 409);
       const collision = await tx.sessionAssignment.findFirst({ where: { id: { not: current.id }, candidateId: current.candidateId, sessionDate: target.sessionDate, slot: target.slot, status: { in: occupiedSessionStatuses } }, select: { id: true } });
