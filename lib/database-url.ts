@@ -3,7 +3,7 @@ export function getDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   const name = env.DB_NAME?.trim();
   const user = env.DB_USER?.trim();
   const password = env.DB_PASSWORD;
-  const host = env.DB_HOST?.trim() || 'localhost';
+  const host = env.DB_HOST?.trim() || '127.0.0.1';
   const port = env.DB_PORT?.trim() || '3306';
   const fields = [name, user, password];
   const supplied = fields.filter(value => value !== undefined && value !== '').length;

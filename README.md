@@ -63,7 +63,7 @@ Dans Hostinger, importe la branche `main` de ce dépôt et règle :
 - Start command : `npm run start`
 - Root directory : la racine du dépôt
 
-`build` compile l’application sans se connecter à MySQL. Hostinger fournit le `DATABASE_URL` runtime avec `127.0.0.1`. Lance les migrations et le seed depuis phpMyAdmin ou un environnement qui peut joindre la base. Prisma CLI et `tsx` sont des dépendances de production, leurs versions sont fixées, et `postinstall` génère Prisma Client.
+`build` applique `prisma migrate deploy` lorsque les variables DB sont présentes, puis compile l’application. Le seed ne s’exécute jamais pendant un build. Sur Hostinger, laisse ses variables de base accessibles à la commande de build; l’hôte de l’application est `127.0.0.1`. Prisma CLI et `tsx` sont des dépendances de production, leurs versions sont fixées, et `postinstall` génère Prisma Client.
 
 Les variables requises sont documentées dans [`.env.hostinger.example`](.env.hostinger.example). Dans Hostinger, crée ces clés (sans commiter les vraies valeurs) :
 
@@ -79,9 +79,9 @@ AIB_DEMO_MODE=false
 AIB_SEED_DEMO_DATA=false
 ```
 
-Hostinger fournit `DATABASE_URL` à l’application. Pour les opérations SQL manuelles, ouvre la base depuis phpMyAdmin dans hPanel.
+Hostinger fournit `DATABASE_URL` à l’application; les variables `DB_NAME`, `DB_USER` et `DB_PASSWORD` peuvent aussi être utilisées. Pour les opérations SQL manuelles, ouvre la base depuis phpMyAdmin dans hPanel.
 
-Génère un secret sans le partager : `openssl rand -base64 32`. `NEXTAUTH_URL` doit être l’URL HTTPS finale (ou l’URL temporaire Hostinger au premier lancement). Le seed crée l’administrateur AIB lors du build et ne remplace pas son mot de passe sur les builds suivants.
+Génère un secret sans le partager : `openssl rand -base64 32`. `NEXTAUTH_URL` doit être l’URL HTTPS finale (ou l’URL temporaire Hostinger au premier lancement). Les rôles peuvent être initialisés avec `npm run db:seed` une seule fois depuis un environnement connecté à la base; le build ne lance pas ce seed.
 
 Le fichier `.env.hostinger.example` ne contient que des valeurs fictives; ne remplace pas ces placeholders par des secrets dans Git. Les variables réelles se saisissent dans Hostinger. Les changements poussés sur la branche reliée déclenchent le redéploiement automatique si cette option est activée.
 

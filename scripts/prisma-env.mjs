@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 
-const { DB_NAME, DB_USER, DB_PASSWORD, DB_HOST = 'localhost', DB_PORT = '3306', DB_BUILD_HOST } = process.env;
+const { DB_NAME, DB_USER, DB_PASSWORD, DB_HOST = '127.0.0.1', DB_PORT = '3306', DB_BUILD_HOST } = process.env;
 const parts = [DB_NAME, DB_USER, DB_PASSWORD];
 const supplied = parts.filter(value => value !== undefined && value !== '').length;
 if (supplied > 0 && supplied < parts.length) {

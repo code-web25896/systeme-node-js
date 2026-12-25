@@ -120,7 +120,9 @@ export default async function ModulePage({ params }: { params: Promise<{ slug: s
     // A local demo can still render its shell when MySQL/MariaDB has not been started.
     // Do not expose Prisma's development error overlay to the user.
     databaseUnavailable = true;
-    console.warn(`Module ${slug}: données non chargées car MySQL/MariaDB est indisponible.`);
+    const prismaCode = typeof error === 'object' && error && 'code' in error ? String(error.code) : 'unknown';
+    const safeMessage = error instanceof Error ? error.message : String(error);
+    console.error(`[database] Module ${slug} failed (${prismaCode}): ${safeMessage}`);
     rows = [];
   }
   const Icon = moduleConfig.icon;
