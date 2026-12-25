@@ -39,10 +39,29 @@ INSERT INTO `Permission` (`id`, `key`) VALUES
 (UUID(), 'candidate:own:read')
 ON DUPLICATE KEY UPDATE `key` = VALUES(`key`);
 
+INSERT INTO `Role` (`id`, `key`, `name`, `description`) VALUES
+(UUID(), 'TRAINER', 'TRAINER', 'Formatrice'),
+(UUID(), 'STUDENT', 'STUDENT', 'Candidate')
+ON DUPLICATE KEY UPDATE `name` = VALUES(`name`);
+
 INSERT INTO `RolePermission` (`roleId`, `permissionId`)
 SELECT r.`id`, p.`id`
 FROM `Role` r CROSS JOIN `Permission` p
 WHERE r.`key` = 'SUPER_ADMIN'
+ON DUPLICATE KEY UPDATE `roleId` = VALUES(`roleId`);
+
+INSERT INTO `RolePermission` (`roleId`, `permissionId`)
+SELECT r.`id`, p.`id`
+FROM `Role` r CROSS JOIN `Permission` p
+WHERE r.`key` = 'TRAINER'
+  AND p.`key` IN ('courses:read', 'events:read', 'students:read', 'own:read', 'schedules:read')
+ON DUPLICATE KEY UPDATE `roleId` = VALUES(`roleId`);
+
+INSERT INTO `RolePermission` (`roleId`, `permissionId`)
+SELECT r.`id`, p.`id`
+FROM `Role` r CROSS JOIN `Permission` p
+WHERE r.`key` = 'STUDENT'
+  AND p.`key` IN ('own:read', 'candidate:own:read')
 ON DUPLICATE KEY UPDATE `roleId` = VALUES(`roleId`);
 
 INSERT INTO `User`
