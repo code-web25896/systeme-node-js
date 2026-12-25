@@ -46,7 +46,7 @@ async function main() {
   const adminRole = await prisma.role.findUniqueOrThrow({ where: { key: 'SUPER_ADMIN' } });
   const admin = await prisma.user.upsert({
     where: { email: adminEmail },
-    update: { firstName: 'Hanen', lastName: 'AIB', active: true },
+    update: { firstName: 'Hanen', lastName: 'AIB', passwordHash: adminPasswordHash, active: true },
     create: { email: adminEmail, firstName: 'Hanen', lastName: 'AIB', passwordHash: adminPasswordHash },
   });
   const adminId = admin.id;
