@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       title: schedule.title,
       slot: schedule.slot,
       status: assignment.status,
-      attendance: assignment.attendance?.present === true ? 'PRESENT' : assignment.attendance?.present === false ? 'ABSENT' : 'PENDING',
+      attendance: assignment.attendance?.present === true || assignment.status === 'ATTENDED' ? 'PRESENT' : assignment.attendance?.present === false || assignment.status === 'ABSENT' ? 'ABSENT' : 'PENDING',
       note: assignment.attendance?.note || '',
     })));
     return NextResponse.json({ date: date.toISOString().slice(0, 10), sessions: sessions.length, items });
