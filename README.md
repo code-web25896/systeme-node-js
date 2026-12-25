@@ -63,7 +63,7 @@ Dans Hostinger, importe la branche `main` de ce dépôt et règle :
 - Start command : `npm run start`
 - Root directory : la racine du dépôt
 
-`build` utilise `DB_BUILD_HOST` pour exécuter migrations et seed contre le MySQL distant, puis compile l’application. Hostinger fournit le `DATABASE_URL` runtime avec `127.0.0.1`; `DB_BUILD_HOST` remplace cet hôte uniquement pour les étapes DB du build. Prisma CLI et `tsx` sont des dépendances de production, leurs versions sont fixées, et `postinstall` génère Prisma Client.
+`build` compile l’application sans se connecter à MySQL. Hostinger fournit le `DATABASE_URL` runtime avec `127.0.0.1`. Lance les migrations et le seed depuis phpMyAdmin ou un environnement qui peut joindre la base. Prisma CLI et `tsx` sont des dépendances de production, leurs versions sont fixées, et `postinstall` génère Prisma Client.
 
 Les variables requises sont documentées dans [`.env.hostinger.example`](.env.hostinger.example). Dans Hostinger, crée ces clés (sans commiter les vraies valeurs) :
 
@@ -79,7 +79,7 @@ AIB_DEMO_MODE=false
 AIB_SEED_DEMO_DATA=false
 ```
 
-Hostinger affiche l’hôte, le port, le nom de base et l’utilisateur dans **Websites → Manage site → Databases → ta base → Connection**. Pour l’application sur le même hébergement, utilise l’hôte `127.0.0.1` et le port `3306`.
+Hostinger fournit `DATABASE_URL` à l’application. Pour les opérations SQL manuelles, ouvre la base depuis phpMyAdmin dans hPanel.
 
 Génère un secret sans le partager : `openssl rand -base64 32`. `NEXTAUTH_URL` doit être l’URL HTTPS finale (ou l’URL temporaire Hostinger au premier lancement). Le seed crée l’administrateur AIB lors du build et ne remplace pas son mot de passe sur les builds suivants.
 
