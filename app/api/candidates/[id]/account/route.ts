@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { authOptions } from '@/lib/auth-options';
 import { AuthorizationError, requirePermission } from '@/lib/authz';
 import { db } from '@/lib/db';
+import { ensureAccountRole } from '@/lib/ensure-account-role';
 
 const password = z.string().min(16, 'Le mot de passe doit contenir au moins 16 caractères.').max(128).refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Le mot de passe dépasse la limite de sécurité de 72 octets.');
 
@@ -20,10 +21,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!candidate.email) return NextResponse.json({ error: 'Ajoute une adresse e-mail au dossier avant de créer son accès.' }, { status: 400 });
     if (candidate.userId) return NextResponse.json({ error: 'Un compte existe déjà pour cette candidate.' }, { status: 409 });
     const [role, passwordHash] = await Promise.all([
-      db.role.findUnique({ where: { key: 'STUDENT' }, select: { id: true } }),
+      ensureAccountRole('STUDENT'),
       bcrypt.hash(input.data.password, 12),
     ]);
-    if (!role) return NextResponse.json({ error: 'Le rôle candidate manque. Lance le seed des rôles.' }, { status: 503 });
     const account = await db.$transaction(async tx => {
       const user = await tx.user.create({ data: { email: candidate.email!, firstName: candidate.firstName, lastName: candidate.lastName, name: `${candidate.firstName} ${candidate.lastName}`, phone: candidate.phone, passwordHash, roles: { create: { roleId: role.id } } } });
       await tx.candidate.update({ where: { id }, data: { userId: user.id } });
