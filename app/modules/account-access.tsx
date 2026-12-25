@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { KeyRound, LockKeyhole, Trash2, UserRoundCheck, UserRoundX } from 'lucide-react';
+import { ChevronDown, KeyRound, LockKeyhole, Trash2, UserRoundCheck, UserRoundX } from 'lucide-react';
 
 type Kind = 'candidate' | 'trainer';
 type Account = { email: string; active: boolean } | null;
@@ -15,6 +15,7 @@ export default function AccountAccess({ kind, id, account, profileEmail }: { kin
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
+  const [open, setOpen] = useState(false);
   const noun = kind === 'candidate' ? 'candidate' : 'formatrice';
   const url = kind === 'candidate' ? `/api/candidates/${id}/account` : `/api/trainers/${id}/account`;
 
@@ -62,14 +63,15 @@ export default function AccountAccess({ kind, id, account, profileEmail }: { kin
     router.refresh();
   }
 
-  return <section className="account-access">
-    <div className="account-access-heading"><span className="account-access-icon"><KeyRound size={15}/></span><div><strong>Compte de connexion</strong><small>{current ? current.email : 'Aucun accès créé'}</small></div>{current&&<span className={`account-access-state ${current.active?'active':'inactive'}`}>{current.active?'Actif':'Désactivé'}</span>}</div>
-    <form className="account-access-form" onSubmit={savePassword}>
-      {!current&&kind==='trainer'&&<label>E-mail du compte<input type="email" value={email} onChange={event=>setEmail(event.target.value)} required maxLength={254}/></label>}
+  return <section className={`account-access ${open?'open':''}`}>
+    <button type="button" className="account-access-heading" aria-expanded={open} onClick={()=>setOpen(value=>!value)}><span className="account-access-icon"><KeyRound size={15}/></span><div><strong>{current ? 'Accès au portail' : 'Aucun compte utilisateur'}</strong><small>{current ? current.email : 'Créer un accès individuel'}</small></div>{current&&<span className={`account-access-state ${current.active?'active':'inactive'}`}>{current.active?'Actif':'Désactivé'}</span>}<span className="account-access-manage">Gérer le compte <ChevronDown size={14}/></span></button>
+    {open&&<div className="account-access-details"><form className="account-access-form" onSubmit={savePassword}>
+      {!current&&kind==='trainer'&&<label>E-mail de connexion<input type="email" value={email} onChange={event=>setEmail(event.target.value)} required maxLength={254}/></label>}
       <label>{current?'Nouveau mot de passe':'Mot de passe initial'}<input type="password" value={password} onChange={event=>setPassword(event.target.value)} required minLength={16} maxLength={128} autoComplete="new-password" placeholder="16 caractères minimum"/></label>
       <button className="button secondary" disabled={pending}><LockKeyhole size={13}/>{pending?'Enregistrement…':current?'Réinitialiser le mot de passe':'Créer le compte'}</button>
     </form>
-    {current&&<div className="account-access-actions"><button className="button secondary" disabled={pending} onClick={()=>void toggle()}>{current.active?<UserRoundX size={13}/>:<UserRoundCheck size={13}/>}{current.active?'Désactiver':'Réactiver'}</button><button className="account-delete-button" disabled={pending} onClick={()=>void remove()}><Trash2 size={13}/>Supprimer le compte</button></div>}
+    {current&&<div className="account-access-actions"><button className="button secondary" disabled={pending} onClick={()=>void toggle()}>{current.active?<UserRoundX size={13}/>:<UserRoundCheck size={13}/>}{current.active?'Désactiver l’accès':'Réactiver l’accès'}</button><button className="account-delete-button" disabled={pending} onClick={()=>void remove()}><Trash2 size={13}/>Supprimer l’accès</button></div>}
+    </div>}
     {error&&<p className="account-access-message error" role="alert">{error}</p>}{notice&&<p className="account-access-message" role="status">{notice}</p>}
   </section>;
 }

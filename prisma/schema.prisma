@@ -289,11 +289,21 @@ model Course {
   updatedAt   DateTime @updatedAt
   modules     CourseModule[]
   trainers    CourseTrainer[]
+  image       CourseImage?
   enrollments Enrollment[]
   candidates  CandidateCourse[]
   events      Event[]
   employmentSessions EmploymentSession[]
   @@index([status, category])
+}
+
+model CourseImage {
+  courseId  String   @id
+  mimeType  String   @db.VarChar(80)
+  data      Bytes    @db.LongBlob
+  sizeBytes Int
+  updatedAt DateTime @updatedAt
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
 }
 
 model CourseModule {

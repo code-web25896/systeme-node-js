@@ -7,7 +7,7 @@ import { db } from '@/lib/db';
 
 const schema = z.object({
   title: z.string().trim().min(3).max(140), category: z.string().trim().min(2).max(100),
-  description: z.string().trim().min(8).max(8000), imageUrl: z.union([z.string().trim().url().max(191), z.literal('')]).optional(),
+  description: z.string().trim().min(8).max(8000), imageUrl: z.union([z.string().trim().url().max(191), z.string().trim().regex(/^\/api\/courses\/[a-z0-9]+\/image$/i).max(191), z.literal('')]).optional(),
   price: z.coerce.number().positive().max(1_000_000), durationHours: z.coerce.number().int().positive().max(5000).optional(),
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']), trainerIds: z.array(z.string().cuid()).max(50).default([]),
 });
